@@ -73,6 +73,37 @@ test('REST API returns JSON for malformed requests and rejected async handlers',
   assert.equal(errors[0].error, rejected);
 });
 
+test('REST API validates ObjectIDs and DTO payloads via middleware', async (t) => {
+  const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
+
+  for (const [path, method] of [
+    ['/offers/not-an-id', 'GET'],
+    ['/offers/not-an-id', 'PATCH'],
+    ['/offers/not-an-id', 'DELETE'],
+    ['/offers/not-an-id/comments', 'GET'],
+    ['/offers/not-an-id/comments', 'POST'],
+    ['/favorites/not-an-id', 'PUT'],
+    ['/favorites/not-an-id', 'DELETE'],
+    ['/users/not-an-id/avatar', 'GET'],
+    ['/users/not-an-id/avatar', 'POST'],
+  ]) {
+    const error = await request(path, 400, {method});
+    assert.equal(typeof error.message, 'string');
+  }
+
+  for (const [path, method, json] of [
+    ['/users/register', 'POST', {name: '', email: 'bad', password: '123', type: 'unknown'}],
+    ['/users/login', 'POST', {email: 'bad', password: '123'}],
+    ['/offers', 'POST', {title: 'short'}],
+    ['/offers/507f1f77bcf86cd799439011', 'PATCH', {price: 10}],
+    ['/offers/507f1f77bcf86cd799439011/comments', 'POST', {text: 'hi', rating: 10}],
+  ]) {
+    const error = await request(path, 400, {method, json});
+    assert.equal(typeof error.message, 'string');
+    assert.ok(Array.isArray(error.details) && error.details.length > 0, `${method} ${path} should return details`);
+  }
+});
+
 test('REST API handles users, offers, favorites and multipart avatars with MongoDB', {
   skip: !process.env.TEST_MONGO_URI && 'Задайте TEST_MONGO_URI для интеграционной проверки MongoDB.',
   timeout: 30000,
@@ -141,6 +172,24 @@ test('REST API handles users, offers, favorites and multipart avatars with Mongo
   const updatedUser = await request(avatarPath, 200, {method: 'POST', token, body: form});
   assert.deepEqual(await request(updatedUser.avatarPath, 200), jpeg);
   assert.deepEqual(await request('/users/login', 200, {token}), updatedUser);
+
+  const commentsPath = `/offers/${offer.id}/comments`;
+  assert.deepEqual(await request(commentsPath, 200), []);
+  const comment = await request(commentsPath, 201, {
+    method: 'POST',
+    token: visitorToken,
+    json: {text: 'Great apartment, very clean!', rating: 5},
+  });
+  assert.equal(comment.text, 'Great apartment, very clean!');
+  assert.equal(comment.rating, 5);
+  assert.equal(comment.author.email, visitor.email);
+  assert.deepEqual(await request(commentsPath, 200), [comment]);
+  await request('/offers/507f1f77bcf86cd799439011/comments', 404);
+  await request('/offers/507f1f77bcf86cd799439011/comments', 404, {
+    method: 'POST',
+    token: visitorToken,
+    json: {text: 'Comment for missing offer', rating: 4},
+  });
 
   assert.equal((await request(offerPath, 204, {method: 'DELETE', token})).length, 0);
   await request(offerPath, 404);

@@ -9,8 +9,9 @@ import {Route} from './route.interface.js';
 export abstract class Controller implements ControllerInterface {
   public readonly router = Router();
 
-  protected addRoute<Body>({method, path, handler, middleware = []}: Route<Body>): void {
-    this.router[method](path, ...middleware, asyncHandler(handler.bind(this)));
+  protected addRoute<Body>({method, path, handler, middlewares = []}: Route<Body>): void {
+    const middlewareHandlers = middlewares.map((item) => asyncHandler(item.execute.bind(item)));
+    this.router[method](path, ...middlewareHandlers, asyncHandler(handler.bind(this)));
   }
 
   protected ok(res: Response, data: unknown): void {
