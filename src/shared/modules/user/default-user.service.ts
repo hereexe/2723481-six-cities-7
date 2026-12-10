@@ -25,6 +25,10 @@ export class DefaultUserService implements UserService {
     return this.model.findByIdAndUpdate(id, {$set: dto}, {new: true}).exec();
   }
 
+  public async exists(documentId: string): Promise<boolean> {
+    return (await this.model.exists({_id: documentId})) !== null;
+  }
+
   public async findById(id: string): Promise<UserDocument | null> {
     return this.model.findById(id).exec();
   }

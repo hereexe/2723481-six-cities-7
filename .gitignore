@@ -10,4 +10,5 @@
 coverage
 *.log
 /mocks/generated/
+/upload/
 .env

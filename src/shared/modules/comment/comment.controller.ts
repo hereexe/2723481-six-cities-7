@@ -1,9 +1,9 @@
 import {plainToInstance} from 'class-transformer';
 import {Request, Response} from 'express';
-import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
+import {Types} from 'mongoose';
 import {Controller} from '../../libs/http/controller.js';
-import {HttpError} from '../../libs/http/http-error.js';
+import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
 import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
@@ -31,7 +31,10 @@ export class CommentController extends Controller {
       method: 'get',
       path: '/offers/:offerId/comments',
       handler: this.index,
-      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+      middlewares: [
+        new ValidateObjectIdMiddleware('offerId'),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
+      ],
     });
     this.addRoute({
       method: 'post',
@@ -40,16 +43,13 @@ export class CommentController extends Controller {
       middlewares: [
         new ValidateObjectIdMiddleware('offerId'),
         new ValidateDtoMiddleware(CreateCommentBodyDto),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
       ],
     });
   }
 
   private async index(req: Request, res: Response): Promise<void> {
     const {offerId} = req.params;
-    if (!await this.offers.findById(offerId)) {
-      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
-    }
-
     const comments = await this.comments.findByOfferId(offerId);
     const authorIds = [...new Set(comments.map((comment) => comment.author.toString()))];
     const authors = new Map<string, UserDocument>();
@@ -79,13 +79,12 @@ export class CommentController extends Controller {
     res: Response,
   ): Promise<void> {
     const author = await this.auth.requireUser(req);
-    const offer = await this.offers.findById(req.params.offerId);
-    if (!offer) {
-      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
-    }
-
     const body = plainToInstance(CreateCommentBodyDto, req.body, bodyOptions);
-    const comment = await this.comments.create({...body, offer: offer._id, author: author._id});
+    const comment = await this.comments.create({
+      ...body,
+      offer: new Types.ObjectId(req.params.offerId),
+      author: author._id,
+    });
     this.created(res, toCommentResponse(comment, toUserResponse(req, author)));
   }
 }

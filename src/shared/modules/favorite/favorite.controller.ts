@@ -1,8 +1,7 @@
 import {Request, Response} from 'express';
-import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {Controller} from '../../libs/http/controller.js';
-import {HttpError} from '../../libs/http/http-error.js';
+import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {readObjectId} from '../../libs/http/request-id.js';
 import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
@@ -25,13 +24,19 @@ export class FavoriteController extends Controller {
       method: 'put',
       path: '/favorites/:offerId',
       handler: this.create,
-      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+      middlewares: [
+        new ValidateObjectIdMiddleware('offerId'),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
+      ],
     });
     this.addRoute({
       method: 'delete',
       path: '/favorites/:offerId',
       handler: this.delete,
-      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+      middlewares: [
+        new ValidateObjectIdMiddleware('offerId'),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
+      ],
     });
   }
 
@@ -59,9 +64,6 @@ export class FavoriteController extends Controller {
     const user = await this.auth.requireUser(req);
     const offerId = readObjectId(req.params.offerId);
     const offer = await this.offers.setFavorite(offerId, user._id.toString(), {isFavorite});
-    if (!offer) {
-      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
-    }
-    return offer;
+    return offer as OfferView;
   }
 }

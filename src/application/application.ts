@@ -48,6 +48,7 @@ export class Application {
 
   private registerMiddleware(): void {
     this.server.use(express.json());
+    this.server.use('/upload', express.static(this.config.get('UPLOAD_DIRECTORY')));
     this.server.use(this.offers.router, this.users.router, this.favorites.router, this.comments.router);
     this.server.use((_req, _res, next) => next(new HttpError(StatusCodes.NOT_FOUND, 'Маршрут не найден.')));
     this.server.use(this.exceptionFilter.catch);

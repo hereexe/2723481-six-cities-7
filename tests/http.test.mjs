@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
+import {mkdtempSync, rmSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {test} from 'node:test';
 import mongoose from 'mongoose';
 import {container} from '../dist/container.js';
 import {Component} from '../dist/shared/types/component.enum.js';
 
-const config = {PORT: 0, DB_HOST: '127.0.0.1', DB_PORT: 27017, DB_NAME: 'six-cities', SALT: 'test-salt'};
+const config = {
+  PORT: 0,
+  DB_HOST: '127.0.0.1',
+  DB_PORT: 27017,
+  DB_NAME: 'six-cities',
+  SALT: 'test-salt',
+  UPLOAD_DIRECTORY: 'upload',
+};
 const credentials = {email: 'author@example.com', password: 'test-password'};
 const location = {latitude: 48.85661, longitude: 2.351499};
 const offerBody = {
@@ -24,11 +34,14 @@ const offerBody = {
   location,
 };
 
-async function startHttp(t, databaseClient) {
+async function startHttp(t, databaseClient, overrides = {}) {
+  const uploadDir = mkdtempSync(join(tmpdir(), 'six-cities-upload-'));
+  t.after(() => rmSync(uploadDir, {recursive: true, force: true}));
+  const testConfig = {...config, UPLOAD_DIRECTORY: uploadDir, ...overrides};
   container.snapshot();
   t.after(() => container.restore());
   container.rebind(Component.DatabaseClient).toConstantValue(databaseClient);
-  container.rebind(Component.Config).toConstantValue({get: (key) => config[key]});
+  container.rebind(Component.Config).toConstantValue({get: (key) => testConfig[key]});
   const listener = await container.get(Component.Application).init();
   t.after(() => new Promise((resolve, reject) => {
     listener.close((error) => error ? reject(error) : resolve());
@@ -102,6 +115,48 @@ test('REST API validates ObjectIDs and DTO payloads via middleware', async (t) =
     assert.equal(typeof error.message, 'string');
     assert.ok(Array.isArray(error.details) && error.details.length > 0, `${method} ${path} should return details`);
   }
+});
+
+test('DocumentExistsMiddleware returns 404 when entity is missing and UploadFileMiddleware saves static avatar', async (t) => {
+  const offers = container.get(Component.OfferService);
+  const users = container.get(Component.UserService);
+  const auth = container.get(Component.AuthService);
+  const fakeUserId = '507f1f77bcf86cd799439011';
+  const fakeUser = {
+    _id: new mongoose.Types.ObjectId(fakeUserId),
+    name: 'Author',
+    email: 'author@example.com',
+    type: 'regular',
+    avatarPath: '',
+  };
+
+  t.mock.method(offers, 'exists', async () => false);
+  t.mock.method(users, 'exists', async (id) => id === fakeUserId);
+  t.mock.method(auth, 'requireUser', async () => fakeUser);
+  t.mock.method(users, 'updateById', async (_id, dto) => ({...fakeUser, ...dto}));
+
+  const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
+
+  for (const [path, method, json] of [
+    ['/offers/507f1f77bcf86cd799439011', 'GET'],
+    ['/offers/507f1f77bcf86cd799439011', 'PATCH', {price: 200}],
+    ['/offers/507f1f77bcf86cd799439011', 'DELETE'],
+    ['/offers/507f1f77bcf86cd799439011/comments', 'GET'],
+    ['/offers/507f1f77bcf86cd799439011/comments', 'POST', {text: 'Valid comment text', rating: 5}],
+    ['/favorites/507f1f77bcf86cd799439011', 'PUT'],
+    ['/favorites/507f1f77bcf86cd799439011', 'DELETE'],
+    ['/users/507f1f77bcf86cd799439012/avatar', 'GET'],
+  ]) {
+    const error = await request(path, 404, {method, json});
+    assert.equal(typeof error.message, 'string');
+  }
+
+  const jpeg = await readFile(new URL('../markup/img/apartment-01.jpg', import.meta.url));
+  const form = new FormData();
+  form.set('avatar', new Blob([jpeg], {type: 'image/jpeg'}), 'avatar.jpg');
+  const updatedUser = await request(`/users/${fakeUserId}/avatar`, 200, {method: 'POST', body: form});
+  assert.match(updatedUser.avatarPath, /\/upload\/.+\.(jpg|jpeg)$/);
+  assert.deepEqual(await request(updatedUser.avatarPath, 200), jpeg);
 });
 
 test('REST API handles users, offers, favorites and multipart avatars with MongoDB', {
