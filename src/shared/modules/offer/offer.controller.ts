@@ -3,6 +3,7 @@ import {Request, Response} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {Controller} from '../../libs/http/controller.js';
+import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {HttpError} from '../../libs/http/http-error.js';
 import {readObjectId} from '../../libs/http/request-id.js';
 import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
@@ -38,7 +39,10 @@ export class OfferController extends Controller {
       method: 'get',
       path: '/offers/:offerId',
       handler: this.show,
-      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+      middlewares: [
+        new ValidateObjectIdMiddleware('offerId'),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
+      ],
     });
     this.addRoute({
       method: 'patch',
@@ -47,13 +51,17 @@ export class OfferController extends Controller {
       middlewares: [
         new ValidateObjectIdMiddleware('offerId'),
         new ValidateDtoMiddleware(UpdateOfferBodyDto),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
       ],
     });
     this.addRoute({
       method: 'delete',
       path: '/offers/:offerId',
       handler: this.delete,
-      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+      middlewares: [
+        new ValidateObjectIdMiddleware('offerId'),
+        new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
+      ],
     });
     this.addRoute({method: 'get', path: '/cities/:cityName/premium', handler: this.premium});
   }
@@ -103,9 +111,7 @@ export class OfferController extends Controller {
   private async delete(req: Request, res: Response): Promise<void> {
     const author = await this.auth.requireUser(req);
     const offer = await this.findOwnedOffer(req, author);
-    if (!await this.offers.deleteById(offer._id.toString())) {
-      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
-    }
+    await this.offers.deleteById(offer._id.toString());
     this.noContent(res);
   }
 
@@ -121,10 +127,7 @@ export class OfferController extends Controller {
 
   private async findOffer(req: Request, userId?: string): Promise<OfferView> {
     const offer = await this.offers.findById(readObjectId(req.params.offerId), userId);
-    if (!offer) {
-      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
-    }
-    return offer;
+    return offer as OfferView;
   }
 
   private async findOwnedOffer(req: Request, author: UserDocument): Promise<OfferView> {

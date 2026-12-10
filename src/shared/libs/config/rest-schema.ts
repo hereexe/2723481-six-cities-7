@@ -8,6 +8,7 @@ export type RestSchema = {
   DB_USER: string;
   DB_PASSWORD: string;
   SALT: string;
+  UPLOAD_DIRECTORY: string;
 };
 
 export const restSchema: Schema<RestSchema> = {
@@ -38,4 +39,5 @@ export const restSchema: Schema<RestSchema> = {
   DB_NAME: {doc: 'Название базы данных.', format: String, default: 'six-cities', env: 'DB_NAME'},
   DB_USER: {doc: 'Пользователь MongoDB.', format: String, default: '', env: 'DB_USER'},
   DB_PASSWORD: {doc: 'Пароль MongoDB.', format: String, default: '', env: 'DB_PASSWORD', sensitive: true},
+  UPLOAD_DIRECTORY: {doc: 'Директория для загрузки файлов.', format: String, default: 'upload', env: 'UPLOAD_DIRECTORY'},
 };

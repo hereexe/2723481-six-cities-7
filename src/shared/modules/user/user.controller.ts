@@ -1,28 +1,25 @@
 import {fileURLToPath} from 'node:url';
-import {Request, RequestHandler, Response} from 'express';
+import {NextFunction, Request, Response} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {mongo} from 'mongoose';
-import multer, {MulterError} from 'multer';
 import {Config} from '../../libs/config/config.interface.js';
 import {Controller} from '../../libs/http/controller.js';
+import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {HttpError} from '../../libs/http/http-error.js';
 import {readObjectId} from '../../libs/http/request-id.js';
 import {toResponse} from '../../libs/http/response-object.js';
+import {UploadFileMiddleware} from '../../libs/http/upload-file.middleware.js';
 import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
 import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
 import {AuthService} from './auth.service.js';
 import {CreateUserDto} from './dto/create-user.dto.js';
 import {LoginUserDto} from './dto/login-user.dto.js';
-import {UploadAvatarDto} from './dto/upload-avatar.dto.js';
 import {UserService} from './user-service.interface.js';
 import {LoginResponse, toUserResponse} from './user.response.js';
 
 const DEFAULT_AVATAR = fileURLToPath(new URL('../../../../markup/img/avatar.svg', import.meta.url));
-const parseAvatar = multer({
-  limits: {fileSize: 5 * 1024 * 1024, files: 1, fields: 0},
-}).single('avatar');
 
 @injectable()
 export class UserController extends Controller {
@@ -52,14 +49,18 @@ export class UserController extends Controller {
       middlewares: [
         new ValidateObjectIdMiddleware('userId'),
         {execute: this.authorizeAvatarUpload.bind(this)},
-        {execute: this.parseAvatar},
+        new DocumentExistsMiddleware(this.users, 'Пользователь', 'userId'),
+        new UploadFileMiddleware(this.config.get('UPLOAD_DIRECTORY'), 'avatar'),
       ],
     });
     this.addRoute({
       method: 'get',
       path: '/users/:userId/avatar',
       handler: this.getAvatar,
-      middlewares: [new ValidateObjectIdMiddleware('userId')],
+      middlewares: [
+        new ValidateObjectIdMiddleware('userId'),
+        new DocumentExistsMiddleware(this.users, 'Пользователь', 'userId'),
+      ],
     });
     this.addRoute({method: 'get', path: '/static/default-avatar.svg', handler: this.getDefaultAvatar});
   }
@@ -97,7 +98,7 @@ export class UserController extends Controller {
     this.ok(res, toUserResponse(req, await this.auth.requireUser(req)));
   }
 
-  private async authorizeAvatarUpload(req: Request, _res: Response, next: Parameters<RequestHandler>[2]): Promise<void> {
+  private async authorizeAvatarUpload(req: Request, _res: Response, next: NextFunction): Promise<void> {
     const user = await this.auth.requireUser(req);
     if (user._id.toString() !== readObjectId(req.params.userId)) {
       throw new HttpError(StatusCodes.FORBIDDEN, 'Изменить аватар может только владелец профиля.');
@@ -105,30 +106,13 @@ export class UserController extends Controller {
     next();
   }
 
-  private readonly parseAvatar: RequestHandler = (req, res, next) => {
-    parseAvatar(req, res, (error?: unknown) => {
-      if (!error) {
-        return next();
-      }
-      const status = error instanceof MulterError && error.code === 'LIMIT_FILE_SIZE'
-        ? StatusCodes.REQUEST_TOO_LONG
-        : StatusCodes.BAD_REQUEST;
-      next(new HttpError(status, 'Не удалось загрузить аватар. Ожидается один файл размером до 5 МБ.'));
-    });
-  };
-
   private async uploadAvatar(req: Request, res: Response): Promise<void> {
     if (!req.file) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Передайте файл в поле avatar.');
     }
-    const {mimetype, buffer} = req.file;
-    if (mimetype !== 'image/jpeg' && mimetype !== 'image/png') {
-      throw new HttpError(StatusCodes.UNSUPPORTED_MEDIA_TYPE, 'Поддерживаются изображения JPEG и PNG.');
-    }
 
-    const avatar: UploadAvatarDto = {contentType: mimetype, data: buffer};
     const userId = readObjectId(req.params.userId);
-    const user = await this.users.updateById(userId, {avatarPath: `/users/${userId}/avatar`, avatar});
+    const user = await this.users.updateById(userId, {avatarPath: `/upload/${req.file.filename}`});
     if (!user) {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Пользователь не найден.');
     }

@@ -26,6 +26,10 @@ export class DefaultOfferService implements OfferService {
     return this.withFavorites(offers, userId);
   }
 
+  public async exists(documentId: string): Promise<boolean> {
+    return (await this.model.exists({_id: documentId})) !== null;
+  }
+
   public async findById(id: string, userId?: string): Promise<OfferView | null> {
     const offer = await this.model.findById(id).exec();
     return offer ? (await this.withFavorites([offer], userId))[0] : null;

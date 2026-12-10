@@ -1,4 +1,5 @@
 import {Types} from 'mongoose';
+import {DocumentExists} from '../../libs/http/document-exists.interface.js';
 import {OfferDocument, OfferEntity} from './offer.entity.js';
 import {CreateOfferDto} from './dto/create-offer.dto.js';
 import {UpdateOfferDto} from './dto/update-offer.dto.js';
@@ -6,7 +7,7 @@ import {SetFavoriteDto} from './dto/set-favorite.dto.js';
 
 export type OfferView = Omit<OfferEntity, 'ratingTotal'> & {_id: Types.ObjectId; isFavorite: boolean};
 
-export interface OfferService {
+export interface OfferService extends DocumentExists {
   create(offer: CreateOfferDto): Promise<OfferDocument>;
   find(limit?: number, userId?: string): Promise<OfferView[]>;
   findById(id: string, userId?: string): Promise<OfferView | null>;
