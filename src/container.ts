@@ -23,6 +23,7 @@ import {AuthService} from './shared/modules/user/auth.service.js';
 import {UserController} from './shared/modules/user/user.controller.js';
 import {OfferController} from './shared/modules/offer/offer.controller.js';
 import {FavoriteController} from './shared/modules/favorite/favorite.controller.js';
+import {CommentController} from './shared/modules/comment/comment.controller.js';
 
 export const container = new Container();
 
@@ -41,3 +42,4 @@ container.bind(Component.AuthService).to(AuthService).inSingletonScope();
 container.bind<ControllerInterface>(Component.UserController).to(UserController).inSingletonScope();
 container.bind<ControllerInterface>(Component.OfferController).to(OfferController).inSingletonScope();
 container.bind<ControllerInterface>(Component.FavoriteController).to(FavoriteController).inSingletonScope();
+container.bind<ControllerInterface>(Component.CommentController).to(CommentController).inSingletonScope();

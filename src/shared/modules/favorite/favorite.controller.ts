@@ -4,6 +4,7 @@ import {inject, injectable} from 'inversify';
 import {Controller} from '../../libs/http/controller.js';
 import {HttpError} from '../../libs/http/http-error.js';
 import {readObjectId} from '../../libs/http/request-id.js';
+import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
 import {OfferService, OfferView} from '../offer/offer-service.interface.js';
 import {toOfferResponse, toOfferSummary} from '../offer/offer.response.js';
@@ -19,18 +20,28 @@ export class FavoriteController extends Controller {
     @inject(Component.AuthService) private readonly auth: AuthService,
   ) {
     super();
-    this.addRoute({method: 'get', path: '/favorites', handler: this.list});
-    this.addRoute({method: 'put', path: '/favorites/:offerId', handler: this.add});
-    this.addRoute({method: 'delete', path: '/favorites/:offerId', handler: this.remove});
+    this.addRoute({method: 'get', path: '/favorites', handler: this.index});
+    this.addRoute({
+      method: 'put',
+      path: '/favorites/:offerId',
+      handler: this.create,
+      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+    });
+    this.addRoute({
+      method: 'delete',
+      path: '/favorites/:offerId',
+      handler: this.delete,
+      middlewares: [new ValidateObjectIdMiddleware('offerId')],
+    });
   }
 
-  private async list(req: Request, res: Response): Promise<void> {
+  private async index(req: Request, res: Response): Promise<void> {
     const user = await this.auth.requireUser(req);
     const offers = await this.offers.findFavorites(user._id.toString());
     this.ok(res, offers.map(toOfferSummary));
   }
 
-  private async add(req: Request, res: Response): Promise<void> {
+  private async create(req: Request, res: Response): Promise<void> {
     const offer = await this.setFavorite(req, true);
     const author = await this.users.findById(offer.author.toString());
     if (!author) {
@@ -39,7 +50,7 @@ export class FavoriteController extends Controller {
     this.ok(res, toOfferResponse(offer, toUserResponse(req, author)));
   }
 
-  private async remove(req: Request, res: Response): Promise<void> {
+  private async delete(req: Request, res: Response): Promise<void> {
     await this.setFavorite(req, false);
     this.noContent(res);
   }

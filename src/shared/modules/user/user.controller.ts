@@ -3,13 +3,14 @@ import {Request, RequestHandler, Response} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {mongo} from 'mongoose';
-import asyncHandler from 'express-async-handler';
 import multer, {MulterError} from 'multer';
 import {Config} from '../../libs/config/config.interface.js';
 import {Controller} from '../../libs/http/controller.js';
 import {HttpError} from '../../libs/http/http-error.js';
 import {readObjectId} from '../../libs/http/request-id.js';
 import {toResponse} from '../../libs/http/response-object.js';
+import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
+import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
 import {AuthService} from './auth.service.js';
 import {CreateUserDto} from './dto/create-user.dto.js';
@@ -31,16 +32,35 @@ export class UserController extends Controller {
     @inject(Component.AuthService) private readonly auth: AuthService,
   ) {
     super();
-    this.addRoute({method: 'post', path: '/users/register', handler: this.register});
-    this.addRoute({method: 'post', path: '/users/login', handler: this.login});
+    this.addRoute({
+      method: 'post',
+      path: '/users/register',
+      handler: this.register,
+      middlewares: [new ValidateDtoMiddleware(CreateUserDto)],
+    });
+    this.addRoute({
+      method: 'post',
+      path: '/users/login',
+      handler: this.login,
+      middlewares: [new ValidateDtoMiddleware(LoginUserDto)],
+    });
     this.addRoute({method: 'get', path: '/users/login', handler: this.checkAuth});
     this.addRoute({
       method: 'post',
       path: '/users/:userId/avatar',
       handler: this.uploadAvatar,
-      middleware: [asyncHandler(this.authorizeAvatarUpload.bind(this)), this.parseAvatar],
+      middlewares: [
+        new ValidateObjectIdMiddleware('userId'),
+        {execute: this.authorizeAvatarUpload.bind(this)},
+        {execute: this.parseAvatar},
+      ],
     });
-    this.addRoute({method: 'get', path: '/users/:userId/avatar', handler: this.getAvatar});
+    this.addRoute({
+      method: 'get',
+      path: '/users/:userId/avatar',
+      handler: this.getAvatar,
+      middlewares: [new ValidateObjectIdMiddleware('userId')],
+    });
     this.addRoute({method: 'get', path: '/static/default-avatar.svg', handler: this.getDefaultAvatar});
   }
 

@@ -14,4 +14,5 @@ export enum Component {
   FavoriteController = 'FavoriteController',
   CommentModel = 'CommentModel',
   CommentService = 'CommentService',
+  CommentController = 'CommentController',
 }

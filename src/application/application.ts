@@ -23,6 +23,7 @@ export class Application {
     @inject(Component.OfferController) private readonly offers: ControllerInterface,
     @inject(Component.UserController) private readonly users: ControllerInterface,
     @inject(Component.FavoriteController) private readonly favorites: ControllerInterface,
+    @inject(Component.CommentController) private readonly comments: ControllerInterface,
     @inject(Component.ExceptionFilter) private readonly exceptionFilter: ExceptionFilter,
   ) {}
 
@@ -47,7 +48,7 @@ export class Application {
 
   private registerMiddleware(): void {
     this.server.use(express.json());
-    this.server.use(this.offers.router, this.users.router, this.favorites.router);
+    this.server.use(this.offers.router, this.users.router, this.favorites.router, this.comments.router);
     this.server.use((_req, _res, next) => next(new HttpError(StatusCodes.NOT_FOUND, 'Маршрут не найден.')));
     this.server.use(this.exceptionFilter.catch);
   }

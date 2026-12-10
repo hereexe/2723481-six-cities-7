@@ -21,7 +21,8 @@ export class ExceptionFilter {
       if (res.headersSent) {
         return next(error);
       }
-      res.status(status).json({message});
+      const details = error instanceof HttpError ? error.details : undefined;
+      res.status(status).json(details ? {message, details} : {message});
       return;
     }
 

@@ -1,3 +1,13 @@
-import {CreateUserDto} from './create-user.dto.js';
+import {Expose} from 'class-transformer';
+import {IsEmail, IsString, Length} from 'class-validator';
 
-export type LoginUserDto = Pick<CreateUserDto, 'email' | 'password'>;
+export class LoginUserDto {
+  @Expose()
+  @IsEmail()
+  public email!: string;
+
+  @Expose()
+  @IsString()
+  @Length(6, 12)
+  public password!: string;
+}
