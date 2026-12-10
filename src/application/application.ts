@@ -1,6 +1,7 @@
 import {once} from 'node:events';
 import {Server} from 'node:http';
 import express from 'express';
+import asyncHandler from 'express-async-handler';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
 import {Config} from '../shared/libs/config/config.interface.js';
@@ -11,6 +12,8 @@ import {getMongoURI} from '../helpers/get-mongo-uri.js';
 import {ControllerInterface} from '../shared/libs/http/controller.interface.js';
 import {ExceptionFilter} from '../shared/libs/http/exception-filter.js';
 import {HttpError} from '../shared/libs/http/http-error.js';
+import {ParseTokenMiddleware} from '../shared/libs/http/parse-token.middleware.js';
+import {AuthService} from '../shared/modules/user/auth.service.js';
 
 @injectable()
 export class Application {
@@ -24,6 +27,7 @@ export class Application {
     @inject(Component.UserController) private readonly users: ControllerInterface,
     @inject(Component.FavoriteController) private readonly favorites: ControllerInterface,
     @inject(Component.CommentController) private readonly comments: ControllerInterface,
+    @inject(Component.AuthService) private readonly auth: AuthService,
     @inject(Component.ExceptionFilter) private readonly exceptionFilter: ExceptionFilter,
   ) {}
 
@@ -47,8 +51,10 @@ export class Application {
   }
 
   private registerMiddleware(): void {
+    const parseToken = new ParseTokenMiddleware(this.auth);
     this.server.use(express.json());
     this.server.use('/upload', express.static(this.config.get('UPLOAD_DIRECTORY')));
+    this.server.use(asyncHandler(parseToken.execute.bind(parseToken)));
     this.server.use(this.offers.router, this.users.router, this.favorites.router, this.comments.router);
     this.server.use((_req, _res, next) => next(new HttpError(StatusCodes.NOT_FOUND, 'Маршрут не найден.')));
     this.server.use(this.exceptionFilter.catch);

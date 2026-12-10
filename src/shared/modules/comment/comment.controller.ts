@@ -4,11 +4,11 @@ import {inject, injectable} from 'inversify';
 import {Types} from 'mongoose';
 import {Controller} from '../../libs/http/controller.js';
 import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
+import {PrivateRouteMiddleware} from '../../libs/http/private-route.middleware.js';
 import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
 import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
 import {OfferService} from '../offer/offer-service.interface.js';
-import {AuthService} from '../user/auth.service.js';
 import {UserService} from '../user/user-service.interface.js';
 import {UserDocument} from '../user/user.entity.js';
 import {toUserResponse} from '../user/user.response.js';
@@ -24,7 +24,6 @@ export class CommentController extends Controller {
     @inject(Component.CommentService) private readonly comments: CommentService,
     @inject(Component.OfferService) private readonly offers: OfferService,
     @inject(Component.UserService) private readonly users: UserService,
-    @inject(Component.AuthService) private readonly auth: AuthService,
   ) {
     super();
     this.addRoute({
@@ -41,6 +40,7 @@ export class CommentController extends Controller {
       path: '/offers/:offerId/comments',
       handler: this.create,
       middlewares: [
+        new PrivateRouteMiddleware(),
         new ValidateObjectIdMiddleware('offerId'),
         new ValidateDtoMiddleware(CreateCommentBodyDto),
         new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
@@ -78,7 +78,7 @@ export class CommentController extends Controller {
     req: Request<Record<string, string>, unknown, CreateCommentBodyDto>,
     res: Response,
   ): Promise<void> {
-    const author = await this.auth.requireUser(req);
+    const author = req.user as UserDocument;
     const body = plainToInstance(CreateCommentBodyDto, req.body, bodyOptions);
     const comment = await this.comments.create({
       ...body,

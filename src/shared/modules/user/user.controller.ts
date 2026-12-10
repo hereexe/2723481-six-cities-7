@@ -7,6 +7,7 @@ import {Config} from '../../libs/config/config.interface.js';
 import {Controller} from '../../libs/http/controller.js';
 import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {HttpError} from '../../libs/http/http-error.js';
+import {PrivateRouteMiddleware} from '../../libs/http/private-route.middleware.js';
 import {readObjectId} from '../../libs/http/request-id.js';
 import {toResponse} from '../../libs/http/response-object.js';
 import {UploadFileMiddleware} from '../../libs/http/upload-file.middleware.js';
@@ -17,6 +18,7 @@ import {AuthService} from './auth.service.js';
 import {CreateUserDto} from './dto/create-user.dto.js';
 import {LoginUserDto} from './dto/login-user.dto.js';
 import {UserService} from './user-service.interface.js';
+import {UserDocument} from './user.entity.js';
 import {LoginResponse, toUserResponse} from './user.response.js';
 
 const DEFAULT_AVATAR = fileURLToPath(new URL('../../../../markup/img/avatar.svg', import.meta.url));
@@ -41,12 +43,18 @@ export class UserController extends Controller {
       handler: this.login,
       middlewares: [new ValidateDtoMiddleware(LoginUserDto)],
     });
-    this.addRoute({method: 'get', path: '/users/login', handler: this.checkAuth});
+    this.addRoute({
+      method: 'get',
+      path: '/users/login',
+      handler: this.checkAuth,
+      middlewares: [new PrivateRouteMiddleware()],
+    });
     this.addRoute({
       method: 'post',
       path: '/users/:userId/avatar',
       handler: this.uploadAvatar,
       middlewares: [
+        new PrivateRouteMiddleware(),
         new ValidateObjectIdMiddleware('userId'),
         {execute: this.authorizeAvatarUpload.bind(this)},
         new DocumentExistsMiddleware(this.users, 'Пользователь', 'userId'),
@@ -66,7 +74,7 @@ export class UserController extends Controller {
   }
 
   private async register(req: Request<Request['params'], unknown, CreateUserDto>, res: Response): Promise<void> {
-    if (await this.auth.optionalUser(req)) {
+    if (req.user) {
       throw new HttpError(StatusCodes.FORBIDDEN, 'Пользователь уже авторизован.');
     }
 
@@ -95,11 +103,11 @@ export class UserController extends Controller {
   }
 
   private async checkAuth(req: Request, res: Response): Promise<void> {
-    this.ok(res, toUserResponse(req, await this.auth.requireUser(req)));
+    this.ok(res, toUserResponse(req, req.user as UserDocument));
   }
 
   private async authorizeAvatarUpload(req: Request, _res: Response, next: NextFunction): Promise<void> {
-    const user = await this.auth.requireUser(req);
+    const user = req.user as UserDocument;
     if (user._id.toString() !== readObjectId(req.params.userId)) {
       throw new HttpError(StatusCodes.FORBIDDEN, 'Изменить аватар может только владелец профиля.');
     }

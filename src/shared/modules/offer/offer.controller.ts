@@ -5,11 +5,11 @@ import {inject, injectable} from 'inversify';
 import {Controller} from '../../libs/http/controller.js';
 import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {HttpError} from '../../libs/http/http-error.js';
+import {PrivateRouteMiddleware} from '../../libs/http/private-route.middleware.js';
 import {readObjectId} from '../../libs/http/request-id.js';
 import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
 import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
-import {AuthService} from '../user/auth.service.js';
 import {UserService} from '../user/user-service.interface.js';
 import {UserDocument} from '../user/user.entity.js';
 import {toUserResponse} from '../user/user.response.js';
@@ -25,7 +25,6 @@ export class OfferController extends Controller {
   constructor(
     @inject(Component.OfferService) private readonly offers: OfferService,
     @inject(Component.UserService) private readonly users: UserService,
-    @inject(Component.AuthService) private readonly auth: AuthService,
   ) {
     super();
     this.addRoute({method: 'get', path: '/offers', handler: this.index});
@@ -33,7 +32,10 @@ export class OfferController extends Controller {
       method: 'post',
       path: '/offers',
       handler: this.create,
-      middlewares: [new ValidateDtoMiddleware(OfferBodyDto)],
+      middlewares: [
+        new PrivateRouteMiddleware(),
+        new ValidateDtoMiddleware(OfferBodyDto),
+      ],
     });
     this.addRoute({
       method: 'get',
@@ -49,6 +51,7 @@ export class OfferController extends Controller {
       path: '/offers/:offerId',
       handler: this.update,
       middlewares: [
+        new PrivateRouteMiddleware(),
         new ValidateObjectIdMiddleware('offerId'),
         new ValidateDtoMiddleware(UpdateOfferBodyDto),
         new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
@@ -59,6 +62,7 @@ export class OfferController extends Controller {
       path: '/offers/:offerId',
       handler: this.delete,
       middlewares: [
+        new PrivateRouteMiddleware(),
         new ValidateObjectIdMiddleware('offerId'),
         new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
       ],
@@ -67,26 +71,24 @@ export class OfferController extends Controller {
   }
 
   private async index(req: Request, res: Response): Promise<void> {
-    const user = await this.auth.optionalUser(req);
     const {limit} = req.query;
     const count = typeof limit === 'string' && /^\d+$/.test(limit) ? Number(limit) : NaN;
     if (limit !== undefined && (!Number.isSafeInteger(count) || count < 1)) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'limit должен быть положительным целым числом.');
     }
-    const offers = await this.offers.find(limit === undefined ? undefined : count, user?._id.toString());
+    const offers = await this.offers.find(limit === undefined ? undefined : count, req.user?._id.toString());
     this.ok(res, offers.map(toOfferSummary));
   }
 
   private async create(req: Request<Request['params'], unknown, CreateOfferBody>, res: Response): Promise<void> {
-    const author = await this.auth.requireUser(req);
+    const author = req.user as UserDocument;
     const body = plainToInstance(OfferBodyDto, req.body, offerBodyOptions);
     const offer = await this.offers.create({...body, author: author._id});
     this.created(res, toOfferResponse({...offer.toObject(), isFavorite: false}, toUserResponse(req, author)));
   }
 
   private async show(req: Request, res: Response): Promise<void> {
-    const user = await this.auth.optionalUser(req);
-    const offer = await this.findOffer(req, user?._id.toString());
+    const offer = await this.findOffer(req, req.user?._id.toString());
     const author = await this.users.findById(offer.author.toString());
     if (!author) {
       throw new Error('Автор предложения отсутствует в базе данных.');
@@ -95,7 +97,7 @@ export class OfferController extends Controller {
   }
 
   private async update(req: Request<Request['params'], unknown, UpdateOfferBody>, res: Response): Promise<void> {
-    const author = await this.auth.requireUser(req);
+    const author = req.user as UserDocument;
     const offer = await this.findOwnedOffer(req, author);
     const changes = plainToInstance(UpdateOfferBodyDto, req.body, offerBodyOptions);
     if (Object.keys(changes).length === 0) {
@@ -109,19 +111,18 @@ export class OfferController extends Controller {
   }
 
   private async delete(req: Request, res: Response): Promise<void> {
-    const author = await this.auth.requireUser(req);
+    const author = req.user as UserDocument;
     const offer = await this.findOwnedOffer(req, author);
     await this.offers.deleteById(offer._id.toString());
     this.noContent(res);
   }
 
   private async premium(req: Request, res: Response): Promise<void> {
-    const user = await this.auth.optionalUser(req);
     const {cityName} = req.params;
     if (!cities.has(cityName)) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Неизвестный город.');
     }
-    const offers = await this.offers.findPremiumByCity(cityName, user?._id.toString());
+    const offers = await this.offers.findPremiumByCity(cityName, req.user?._id.toString());
     this.ok(res, offers.map(toOfferSummary));
   }
 
