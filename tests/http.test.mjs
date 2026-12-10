@@ -86,7 +86,28 @@ test('REST API returns JSON for malformed requests and rejected async handlers',
   assert.equal(errors[0].error, rejected);
 });
 
+test('PrivateRouteMiddleware rejects anonymous requests with 401 on all private routes', async (t) => {
+  const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
+
+  for (const [path, method] of [
+    ['/offers', 'POST'],
+    ['/offers/507f1f77bcf86cd799439011', 'PATCH'],
+    ['/offers/507f1f77bcf86cd799439011', 'DELETE'],
+    ['/offers/507f1f77bcf86cd799439011/comments', 'POST'],
+    ['/favorites', 'GET'],
+    ['/favorites/507f1f77bcf86cd799439011', 'PUT'],
+    ['/favorites/507f1f77bcf86cd799439011', 'DELETE'],
+    ['/users/login', 'GET'],
+    ['/users/507f1f77bcf86cd799439011/avatar', 'POST'],
+  ]) {
+    const error = await request(path, 401, {method});
+    assert.equal(typeof error.message, 'string');
+  }
+});
+
 test('REST API validates ObjectIDs and DTO payloads via middleware', async (t) => {
+  const auth = container.get(Component.AuthService);
+  t.mock.method(auth, 'optionalUser', async () => ({_id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439011')}));
   const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
 
   for (const [path, method] of [
@@ -132,7 +153,7 @@ test('DocumentExistsMiddleware returns 404 when entity is missing and UploadFile
 
   t.mock.method(offers, 'exists', async () => false);
   t.mock.method(users, 'exists', async (id) => id === fakeUserId);
-  t.mock.method(auth, 'requireUser', async () => fakeUser);
+  t.mock.method(auth, 'optionalUser', async () => fakeUser);
   t.mock.method(users, 'updateById', async (_id, dto) => ({...fakeUser, ...dto}));
 
   const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
