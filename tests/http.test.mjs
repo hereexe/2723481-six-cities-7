@@ -49,7 +49,7 @@ async function startHttp(t, databaseClient, overrides = {}) {
   }));
 
   const origin = `http://127.0.0.1:${listener.address().port}`;
-  return async (path, status, {method = 'GET', token, json, body, headers = {}} = {}) => {
+  const request = async (path, status, {method = 'GET', token, json, body, headers = {}} = {}) => {
     if (token) {
       headers = {...headers, authorization: `Bearer ${token}`};
     }
@@ -64,7 +64,40 @@ async function startHttp(t, databaseClient, overrides = {}) {
     }
     return Buffer.from(await response.arrayBuffer());
   };
+  request.origin = origin;
+  return request;
 }
+
+test('CORS middleware adds Access-Control headers to normal, preflight and error responses', async (t) => {
+  const offers = container.get(Component.OfferService);
+  t.mock.method(offers, 'find', async () => []);
+  const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
+
+  const getResponse = await fetch(new URL('/offers', request.origin), {
+    headers: {origin: 'http://localhost:3000'},
+  });
+  assert.equal(getResponse.status, 200);
+  assert.equal(getResponse.headers.get('access-control-allow-origin'), '*');
+
+  const preflight = await fetch(new URL('/offers', request.origin), {
+    method: 'OPTIONS',
+    headers: {
+      origin: 'http://localhost:3000',
+      'access-control-request-method': 'POST',
+      'access-control-request-headers': 'Authorization, Content-Type',
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+  assert.match(preflight.headers.get('access-control-allow-methods') ?? '', /POST/);
+  assert.match(preflight.headers.get('access-control-allow-headers') ?? '', /Authorization/i);
+
+  const notFound = await fetch(new URL('/unknown', request.origin), {
+    headers: {origin: 'http://localhost:3000'},
+  });
+  assert.equal(notFound.status, 404);
+  assert.equal(notFound.headers.get('access-control-allow-origin'), '*');
+});
 
 test('REST API returns JSON for malformed requests and rejected async handlers', async (t) => {
   const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
@@ -105,9 +138,33 @@ test('PrivateRouteMiddleware rejects anonymous requests with 401 on all private 
   }
 });
 
+test('REST API enforces route access restrictions for authenticated and non-owner users', async (t) => {
+  const auth = container.get(Component.AuthService);
+  const offers = container.get(Component.OfferService);
+  const userId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439011');
+  const otherUserId = new mongoose.Types.ObjectId('507f1f77bcf86cd799439012');
+
+  t.mock.method(auth, 'optionalUser', async () => ({_id: userId}));
+  t.mock.method(offers, 'exists', async () => true);
+  t.mock.method(offers, 'findById', async () => ({
+    _id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439013'),
+    author: otherUserId,
+    isFavorite: false,
+  }));
+
+  const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
+
+  assert.equal(typeof (await request('/users/register', 403, {method: 'POST', json: {}})).message, 'string');
+  assert.equal(typeof (await request('/offers/507f1f77bcf86cd799439013', 403, {method: 'PATCH', json: {price: 200}})).message, 'string');
+  assert.equal(typeof (await request('/offers/507f1f77bcf86cd799439013', 403, {method: 'DELETE'})).message, 'string');
+  assert.equal(typeof (await request(`/users/${otherUserId.toString()}/avatar`, 403, {method: 'POST'})).message, 'string');
+});
+
 test('REST API validates ObjectIDs and DTO payloads via middleware', async (t) => {
   const auth = container.get(Component.AuthService);
-  t.mock.method(auth, 'optionalUser', async () => ({_id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439011')}));
+  t.mock.method(auth, 'optionalUser', async (req) => (
+    req.get('Authorization') ? {_id: new mongoose.Types.ObjectId('507f1f77bcf86cd799439011')} : undefined
+  ));
   const request = await startHttp(t, {connect: async () => {}, disconnect: async () => {}});
 
   for (const [path, method] of [
@@ -121,18 +178,18 @@ test('REST API validates ObjectIDs and DTO payloads via middleware', async (t) =
     ['/users/not-an-id/avatar', 'GET'],
     ['/users/not-an-id/avatar', 'POST'],
   ]) {
-    const error = await request(path, 400, {method});
+    const error = await request(path, 400, {method, token: 'test-token'});
     assert.equal(typeof error.message, 'string');
   }
 
-  for (const [path, method, json] of [
+  for (const [path, method, json, token] of [
     ['/users/register', 'POST', {name: '', email: 'bad', password: '123', type: 'unknown'}],
     ['/users/login', 'POST', {email: 'bad', password: '123'}],
-    ['/offers', 'POST', {title: 'short'}],
-    ['/offers/507f1f77bcf86cd799439011', 'PATCH', {price: 10}],
-    ['/offers/507f1f77bcf86cd799439011/comments', 'POST', {text: 'hi', rating: 10}],
+    ['/offers', 'POST', {title: 'short'}, 'test-token'],
+    ['/offers/507f1f77bcf86cd799439011', 'PATCH', {price: 10}, 'test-token'],
+    ['/offers/507f1f77bcf86cd799439011/comments', 'POST', {text: 'hi', rating: 10}, 'test-token'],
   ]) {
-    const error = await request(path, 400, {method, json});
+    const error = await request(path, 400, {method, json, token});
     assert.equal(typeof error.message, 'string');
     assert.ok(Array.isArray(error.details) && error.details.length > 0, `${method} ${path} should return details`);
   }
