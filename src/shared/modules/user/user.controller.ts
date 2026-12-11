@@ -35,7 +35,10 @@ export class UserController extends Controller {
       method: 'post',
       path: '/users/register',
       handler: this.register,
-      middlewares: [new ValidateDtoMiddleware(CreateUserDto)],
+      middlewares: [
+        {execute: this.rejectAuthenticated.bind(this)},
+        new ValidateDtoMiddleware(CreateUserDto),
+      ],
     });
     this.addRoute({
       method: 'post',
@@ -73,11 +76,14 @@ export class UserController extends Controller {
     this.addRoute({method: 'get', path: '/static/default-avatar.svg', handler: this.getDefaultAvatar});
   }
 
-  private async register(req: Request<Request['params'], unknown, CreateUserDto>, res: Response): Promise<void> {
+  private async rejectAuthenticated(req: Request, _res: Response, next: NextFunction): Promise<void> {
     if (req.user) {
       throw new HttpError(StatusCodes.FORBIDDEN, 'Пользователь уже авторизован.');
     }
+    next();
+  }
 
+  private async register(req: Request<Request['params'], unknown, CreateUserDto>, res: Response): Promise<void> {
     const {name, email, password, type} = req.body;
     if (typeof email !== 'string' || typeof password !== 'string') {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Передайте email и пароль.');

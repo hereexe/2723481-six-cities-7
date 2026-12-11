@@ -1,5 +1,6 @@
 import {once} from 'node:events';
 import {Server} from 'node:http';
+import cors from 'cors';
 import express from 'express';
 import asyncHandler from 'express-async-handler';
 import {StatusCodes} from 'http-status-codes';
@@ -52,6 +53,7 @@ export class Application {
 
   private registerMiddleware(): void {
     const parseToken = new ParseTokenMiddleware(this.auth);
+    this.server.use(cors());
     this.server.use(express.json());
     this.server.use('/upload', express.static(this.config.get('UPLOAD_DIRECTORY')));
     this.server.use(asyncHandler(parseToken.execute.bind(parseToken)));
