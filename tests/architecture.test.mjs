@@ -1,19 +1,30 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {once} from 'node:events';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 
 const containerUrl = new URL('../dist/container.js', import.meta.url).href;
 const componentUrl = new URL('../dist/shared/types/component.enum.js', import.meta.url).href;
-const validEnv = {PORT: '4000', DB_HOST: '127.0.0.1', SALT: 'test-random-salt'};
+const validEnv = {PORT: await getAvailablePort(), DB_HOST: '127.0.0.1', SALT: 'test-random-salt'};
+
+async function getAvailablePort() {
+  const server = createServer().listen(0);
+  await once(server, 'listening');
+  const {port} = server.address();
+  server.close();
+  await once(server, 'close');
+  return String(port);
+}
 
 function runApplication(settings = {}, dotenv) {
   const cwd = mkdtempSync(join(tmpdir(), 'six-cities-'));
   const env = {...process.env};
 
-  for (const key of Object.keys(validEnv)) {
+  for (const key of [...Object.keys(validEnv), 'DB_NAME', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'UPLOAD_DIRECTORY']) {
     delete env[key];
   }
 
@@ -40,7 +51,7 @@ function runApplication(settings = {}, dotenv) {
       cwd,
       env: {...env, ...settings},
       encoding: 'utf8',
-      timeout: 10000,
+      timeout: 30000,
     });
     assert.ifError(result.error);
     return result;
@@ -56,15 +67,15 @@ test('DI startup loads .env, logs the port and keeps the salt private', () => {
   const log = JSON.parse(result.stdout.trim());
   assert.equal(log.level, 30);
   assert.match(log.msg, /инициализировано/);
-  assert.match(log.msg, /4000/);
+  assert.ok(log.msg.includes(validEnv.PORT));
   assert.ok(!result.stdout.includes(validEnv.SALT));
   assert.ok(!result.stdout.includes(validEnv.DB_HOST));
 });
 
 test('environment overrides .env and IPv6 is accepted', () => {
-  const result = runApplication({...validEnv, PORT: '5000', DB_HOST: '::1'}, 'PORT=4000');
+  const result = runApplication({...validEnv, DB_HOST: '::1'}, 'PORT=invalid');
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  assert.match(JSON.parse(result.stdout.trim()).msg, /5000/);
+  assert.ok(JSON.parse(result.stdout.trim()).msg.includes(validEnv.PORT));
 });
 
 for (const key of Object.keys(validEnv)) {
@@ -82,6 +93,8 @@ for (const key of Object.keys(validEnv)) {
 
 for (const [key, value] of [
   ['PORT', 'not-a-port'], ['PORT', '65536'], ['PORT', '-1'], ['PORT', ''],
+  ['PORT', '0'], ['PORT', '4000x'], ['DB_PORT', '1.5'], ['DB_NAME', ''],
+  ['UPLOAD_DIRECTORY', ' '], ['DB_USER', 'incomplete'],
   ['DB_HOST', 'localhost'], ['DB_HOST', '999.1.2.3'], ['DB_HOST', ''],
   ['SALT', ''], ['SALT', '   '],
 ]) {

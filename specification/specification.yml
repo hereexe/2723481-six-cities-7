@@ -8,10 +8,17 @@ info:
     заголовок Authorization со значением Bearer <token>, полученным при входе.
     В публичных ответах isFavorite относится к текущему пользователю;
     для анонимного клиента это значение всегда false. Если токен передан,
-    но недействителен или просрочен, сервер возвращает 401.
+    но недействителен или просрочен, сервер возвращает 401. Исключение —
+    POST /users/login, где проверяются только email и пароль.
 servers:
-  - url: http://localhost:4000
-    description: Локальный сервер разработки (порт задаётся переменной PORT)
+  - url: http://{host}:{port}
+    description: Адрес сервера разработки
+    variables:
+      host:
+        default: localhost
+      port:
+        default: '4000'
+        description: Значение переменной PORT
 tags:
   - name: Offers
     description: Предложения по аренде жилья
@@ -186,6 +193,9 @@ paths:
       tags: [Comments]
       operationId: getComments
       summary: Получить комментарии к предложению
+      security:
+        - {}
+        - bearerAuth: []
       description: |
         Возвращает не более 50 последних комментариев по дате публикации
         по убыванию. Если комментариев нет, возвращается [].
@@ -201,6 +211,8 @@ paths:
                   $ref: '#/components/schemas/Comment'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -293,6 +305,9 @@ paths:
       tags: [Users]
       operationId: registerUser
       summary: Зарегистрировать пользователя
+      security:
+        - {}
+        - bearerAuth: []
       description: |
         Доступно анонимным клиентам. Email должен быть уникальным.
         Пароль хранится в виде хеша и никогда не возвращается в ответе.
@@ -312,6 +327,8 @@ paths:
                 $ref: '#/components/schemas/User'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -362,20 +379,49 @@ paths:
           $ref: '#/components/responses/Unauthorized'
 
   /users/{userId}/avatar:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        description: Идентификатор владельца профиля.
+        schema:
+          $ref: '#/components/schemas/ObjectId'
+    get:
+      tags: [Users]
+      operationId: getAvatar
+      summary: Получить аватар пользователя
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Загруженное изображение или аватар по умолчанию.
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+            image/png:
+              schema: {type: string, format: binary}
+            image/svg+xml:
+              schema: {type: string, format: binary}
+        '302':
+          description: Перенаправление к изображению автора импортированного предложения.
+          headers:
+            Location:
+              schema: {type: string, format: uri}
+              description: Внешний адрес аватара.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
     post:
       tags: [Users]
       operationId: uploadAvatar
       summary: Загрузить аватар пользователя
-      description: Доступно только владельцу профиля. Принимаются изображения JPEG и PNG.
+      description: Доступно только владельцу профиля. Принимаются изображения JPEG и PNG до 5 МиБ.
       security:
         - bearerAuth: []
-      parameters:
-        - name: userId
-          in: path
-          required: true
-          description: Идентификатор владельца профиля.
-          schema:
-            $ref: '#/components/schemas/ObjectId'
       requestBody:
         required: true
         content:
@@ -407,6 +453,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          description: Размер файла превышает 5 МиБ.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '415':
           description: Неподдерживаемый тип изображения; допустимы JPEG и PNG.
           content:
@@ -497,6 +549,11 @@ components:
           example: 2.351499
     City:
       type: object
+      description: |
+        Координаты центра должны соответствовать городу (широта, долгота).
+        Paris (48.85661, 2.351499), Cologne (50.938361, 6.959974),
+        Brussels (50.846557, 4.351697), Amsterdam (52.370216, 4.895168),
+        Hamburg (53.550341, 10.000654), Dusseldorf (51.225402, 6.776314).
       additionalProperties: false
       required: [name, location]
       properties:
@@ -540,7 +597,7 @@ components:
           type: string
           format: uri
           description: URL загруженного аватара или изображения по умолчанию.
-          example: http://localhost:4000/static/default-avatar.png
+          example: http://localhost:4000/static/default-avatar.svg
         type:
           $ref: '#/components/schemas/UserType'
     CreateUser:
@@ -617,8 +674,9 @@ components:
         previewImage:
           type: string
           format: uri
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
           description: URL изображения для превью.
-          example: http://localhost:4000/static/preview.jpg
+          example: http://localhost:3000/img/apartment-01.jpg
         images:
           type: array
           minItems: 6
@@ -627,6 +685,7 @@ components:
           items:
             type: string
             format: uri
+            pattern: '^[Hh][Tt][Tt][Pp][Ss]?://'
         isPremium:
           type: boolean
         type:
@@ -704,11 +763,11 @@ components:
           description: Признак избранного для текущего пользователя; для анонимного клиента false.
         rating:
           type: number
-          minimum: 0
+          minimum: 1
           maximum: 5
           multipleOf: 0.1
           readOnly: true
-          description: Средняя оценка по всем комментариям, округлённая до десятых; без оценок 0.
+          description: До первого комментария используется 1 или оценка из TSV. Затем возвращается среднее по комментариям с округлением до десятых.
         type:
           $ref: '#/components/schemas/HousingType'
         price:

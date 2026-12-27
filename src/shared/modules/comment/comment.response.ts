@@ -1,7 +1,7 @@
 import {Expose, Type} from 'class-transformer';
-import {toResponse} from '../../libs/http/response-object.js';
+import {createResponse} from '../../libs/http/response-object.js';
 import {UserResponse} from '../user/user.response.js';
-import {CommentDocument} from './comment.entity.js';
+import {CommentFields} from './comment-service.interface.js';
 
 export class CommentResponse {
   @Expose() public id!: string;
@@ -11,8 +11,8 @@ export class CommentResponse {
   @Expose() @Type(() => UserResponse) public author!: UserResponse;
 }
 
-export function toCommentResponse(comment: CommentDocument, author: UserResponse): CommentResponse {
-  return toResponse(CommentResponse, {
+export function createCommentResponse(comment: CommentFields, author: UserResponse): CommentResponse {
+  return createResponse(CommentResponse, {
     id: comment._id.toString(),
     text: comment.text,
     postDate: comment.postDate,

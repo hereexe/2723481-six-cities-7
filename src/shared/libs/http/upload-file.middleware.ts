@@ -1,4 +1,5 @@
-import {mkdirSync} from 'node:fs';
+import {mkdir, open, rename, rm} from 'node:fs/promises';
+import {join} from 'node:path';
 import {NextFunction, Request, Response} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {extension} from 'mime-types';
@@ -8,7 +9,29 @@ import {HttpError} from './http-error.js';
 import {Middleware} from './middleware.interface.js';
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png']);
+const IMAGE_SIGNATURES = new Map([
+  ['image/jpeg', {start: Buffer.from('ffd8ff', 'hex'), end: Buffer.from('ffd9', 'hex')}],
+  ['image/png', {start: Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), end: Buffer.from('49454e44ae426082', 'hex')}],
+]);
+const IMAGE_ERROR = 'Поддерживаются только изображения JPEG и PNG.';
+
+async function hasImageSignature(file: Express.Multer.File): Promise<boolean> {
+  const signature = IMAGE_SIGNATURES.get(file.mimetype);
+  if (!signature || file.size <= signature.start.length + signature.end.length) {
+    return false;
+  }
+
+  const handle = await open(file.path, 'r');
+  try {
+    const start = Buffer.alloc(signature.start.length);
+    const end = Buffer.alloc(signature.end.length);
+    await handle.read(start, 0, start.length, 0);
+    await handle.read(end, 0, end.length, file.size - end.length);
+    return start.equals(signature.start) && end.equals(signature.end);
+  } finally {
+    await handle.close();
+  }
+}
 
 export class UploadFileMiddleware implements Middleware {
   constructor(
@@ -16,42 +39,59 @@ export class UploadFileMiddleware implements Middleware {
     private readonly fieldName: string,
   ) {}
 
-  public execute(req: Request, res: Response, next: NextFunction): void {
-    const storage = diskStorage({
-      destination: (_req, _file, callback) => {
-        mkdirSync(this.uploadDirectory, {recursive: true});
-        callback(null, this.uploadDirectory);
-      },
-      filename: (_req, file, callback) => {
-        const fileExtension = extension(file.mimetype);
-        const filename = nanoid();
-        callback(null, fileExtension ? `${filename}.${fileExtension}` : filename);
-      },
-    });
+  public async execute(request: Request, response: Response, next: NextFunction): Promise<void> {
+    await mkdir(this.uploadDirectory, {recursive: true});
+    await this.receiveFile(request, response);
+    const file = request.file;
+    if (!file) {
+      throw new HttpError(StatusCodes.BAD_REQUEST, `Передайте файл в поле ${this.fieldName}.`);
+    }
 
-    const uploadSingleFileMiddleware = multer({
-      storage,
+    // До проверки файл скрыт от express.static.
+    try {
+      if (!await hasImageSignature(file)) {
+        throw new HttpError(StatusCodes.UNSUPPORTED_MEDIA_TYPE, IMAGE_ERROR);
+      }
+      const filename = `${nanoid()}.${extension(file.mimetype)}`;
+      const path = join(this.uploadDirectory, filename);
+      await rename(file.path, path);
+      file.filename = filename;
+      file.path = path;
+    } catch (error) {
+      await rm(file.path, {force: true});
+      throw error;
+    }
+    next();
+  }
+
+  private receiveFile(request: Request, response: Response): Promise<void> {
+    const upload = multer({
+      storage: diskStorage({
+        destination: this.uploadDirectory,
+        filename: (_request, _file, callback) => callback(null, `.${nanoid()}`),
+      }),
       limits: {fileSize: MAX_FILE_SIZE, files: 1, fields: 0},
-      fileFilter: (_req, file, callback) => {
-        if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
-          callback(new HttpError(StatusCodes.UNSUPPORTED_MEDIA_TYPE, 'Поддерживаются изображения JPEG и PNG.'));
-          return;
+      fileFilter: (_request, file, callback) => {
+        if (!IMAGE_SIGNATURES.has(file.mimetype)) {
+          return callback(new HttpError(StatusCodes.UNSUPPORTED_MEDIA_TYPE, IMAGE_ERROR));
         }
         callback(null, true);
       },
     }).single(this.fieldName);
 
-    uploadSingleFileMiddleware(req, res, (error?: unknown) => {
-      if (!error) {
-        return next();
-      }
-      if (error instanceof HttpError) {
-        return next(error);
-      }
-      const status = error instanceof MulterError && error.code === 'LIMIT_FILE_SIZE'
-        ? StatusCodes.REQUEST_TOO_LONG
-        : StatusCodes.BAD_REQUEST;
-      next(new HttpError(status, 'Не удалось загрузить аватар. Ожидается один файл размером до 5 МБ.'));
+    return new Promise((resolve, reject) => {
+      upload(request, response, (error?: unknown) => {
+        if (!error) {
+          return resolve();
+        }
+        if (error instanceof HttpError) {
+          return reject(error);
+        }
+        const status = error instanceof MulterError && error.code === 'LIMIT_FILE_SIZE'
+          ? StatusCodes.REQUEST_TOO_LONG
+          : StatusCodes.BAD_REQUEST;
+        reject(new HttpError(status, 'Ожидается один файл размером до 5 МБ.'));
+      });
     });
   }
 }

@@ -14,15 +14,15 @@ export abstract class Controller implements ControllerInterface {
     this.router[method](path, ...middlewareHandlers, asyncHandler(handler.bind(this)));
   }
 
-  protected ok(res: Response, data: unknown): void {
-    res.status(StatusCodes.OK).json(data);
+  protected static sendOk(response: Response, data: unknown): void {
+    response.status(StatusCodes.OK).json(data);
   }
 
-  protected created(res: Response, data: unknown): void {
-    res.status(StatusCodes.CREATED).json(data);
+  protected static sendCreated(response: Response, data: unknown): void {
+    response.status(StatusCodes.CREATED).json(data);
   }
 
-  protected noContent(res: Response): void {
-    res.status(StatusCodes.NO_CONTENT).end();
+  protected static sendNoContent(response: Response): void {
+    response.status(StatusCodes.NO_CONTENT).end();
   }
 }

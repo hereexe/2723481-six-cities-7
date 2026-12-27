@@ -1,7 +1,8 @@
 @host = http://localhost:4000
-@token = replace-with-jwt-token
-@userId = 507f1f77bcf86cd799439011
-@offerId = 507f1f77bcf86cd799439011
+@images = http://localhost:3000/img
+@token = {{login.response.body.$.token}}
+@userId = {{login.response.body.$.user.id}}
+@offerId = {{createOffer.response.body.$.id}}
 
 ### Регистрация пользователя
 POST {{host}}/users/register HTTP/1.1
@@ -15,6 +16,7 @@ Content-Type: application/json
 }
 
 ### Вход в приложение
+# @name login
 POST {{host}}/users/login HTTP/1.1
 Content-Type: application/json
 
@@ -22,6 +24,10 @@ Content-Type: application/json
   "email": "user@example.com",
   "password": "secret123"
 }
+
+### Проверка авторизации
+GET {{host}}/users/login HTTP/1.1
+Authorization: Bearer {{token}}
 
 ### Загрузка аватара пользователя
 POST {{host}}/users/{{userId}}/avatar HTTP/1.1
@@ -32,14 +38,65 @@ Content-Type: multipart/form-data; boundary=----WebKitFormBoundary7MA4YWxkTrZu0g
 Content-Disposition: form-data; name="avatar"; filename="avatar.jpg"
 Content-Type: image/jpeg
 
-< ./markup/img/avatar.jpg
+< ./markup/img/avatar-angelina.jpg
 ------WebKitFormBoundary7MA4YWxkTrZu0gW--
+
+### Получить аватар пользователя
+GET {{host}}/users/{{userId}}/avatar HTTP/1.1
+
+### Создать предложение
+# @name createOffer
+POST {{host}}/offers HTTP/1.1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Светлая мансарда с окнами на юг",
+  "description": "Уютная квартира в тихом квартале недалеко от парка.",
+  "postDate": "2026-09-22T10:00:00.000Z",
+  "city": {"name": "Paris", "location": {"latitude": 48.85661, "longitude": 2.351499}},
+  "previewImage": "{{images}}/apartment-01.jpg",
+  "images": [
+    "{{images}}/apartment-01.jpg", "{{images}}/apartment-02.jpg",
+    "{{images}}/apartment-03.jpg", "{{images}}/room.jpg",
+    "{{images}}/studio-01.jpg", "{{images}}/studio-photos.jpg"
+  ],
+  "isPremium": true,
+  "type": "apartment",
+  "rooms": 2,
+  "guests": 3,
+  "price": 150,
+  "facilities": ["Washer", "Towels"],
+  "location": {"latitude": 48.84622, "longitude": 2.33716}
+}
 
 ### Получить список предложений
 GET {{host}}/offers HTTP/1.1
 
-### Получить комментарии к предложению
-GET {{host}}/offers/{{offerId}}/comments HTTP/1.1
+### Получить карточку предложения
+GET {{host}}/offers/{{offerId}} HTTP/1.1
+
+### Изменить стоимость
+PATCH {{host}}/offers/{{offerId}} HTTP/1.1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"price": 175}
+
+### Премиальные предложения в Париже
+GET {{host}}/cities/Paris/premium HTTP/1.1
+
+### Добавить в избранное
+PUT {{host}}/favorites/{{offerId}} HTTP/1.1
+Authorization: Bearer {{token}}
+
+### Получить список избранного
+GET {{host}}/favorites HTTP/1.1
+Authorization: Bearer {{token}}
+
+### Убрать из избранного
+DELETE {{host}}/favorites/{{offerId}} HTTP/1.1
+Authorization: Bearer {{token}}
 
 ### Добавить комментарий к предложению
 POST {{host}}/offers/{{offerId}}/comments HTTP/1.1
@@ -50,3 +107,10 @@ Content-Type: application/json
   "text": "Отличная квартира, всё соответствует описанию.",
   "rating": 5
 }
+
+### Получить комментарии к предложению
+GET {{host}}/offers/{{offerId}}/comments HTTP/1.1
+
+### Удалить созданное предложение и его комментарии
+DELETE {{host}}/offers/{{offerId}} HTTP/1.1
+Authorization: Bearer {{token}}

@@ -5,85 +5,100 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsDate,
+  IsDefined,
   IsEnum,
   IsIn,
   IsInt,
+  IsISO8601,
   IsNumber,
   IsObject,
-  IsOptional,
+  IsRFC3339,
   IsString,
   IsUrl,
   Length,
   Max,
   Min,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
-import {City} from '../../../../types/city.type.js';
+import {City, CITY_NAMES, hasCityCoordinates} from '../../../../types/city.type.js';
 import {Location} from '../../../../types/location.type.js';
 import {Facility, HousingType} from '../../../../types/offer.type.js';
+import {IMAGE_URL_OPTIONS, OfferConstraint} from '../offer.constants.js';
 import {CreateOfferDto} from './create-offer.dto.js';
 
-const CITIES = ['Paris', 'Cologne', 'Brussels', 'Amsterdam', 'Hamburg', 'Dusseldorf'] as const;
-const URL_OPTIONS = Object.fromEntries([['require_tld', false]]);
+export type CreateOfferBody = Omit<CreateOfferDto, 'postDate' | 'author' | 'rating'> & {postDate: string};
+export type UpdateOfferBody = Partial<CreateOfferBody>;
 
+// При PATCH координаты и город заменяются целиком. Вложенные поля обязательны даже при skipUndefinedProperties.
 export class LocationFields implements Location {
   @Expose()
+  @IsDefined()
   @IsNumber()
-  @Min(-90)
-  @Max(90)
+  @Min(OfferConstraint.Latitude.Min)
+  @Max(OfferConstraint.Latitude.Max)
   public latitude!: number;
 
   @Expose()
+  @IsDefined()
   @IsNumber()
-  @Min(-180)
-  @Max(180)
+  @Min(OfferConstraint.Longitude.Min)
+  @Max(OfferConstraint.Longitude.Max)
   public longitude!: number;
 }
 
 export class CityFields implements City {
   @Expose()
-  @IsIn(CITIES)
+  @IsDefined()
+  @IsIn(CITY_NAMES)
   public name!: string;
 
   @Expose()
+  @IsDefined()
   @IsObject()
   @ValidateNested()
   @Type(() => LocationFields)
   public location!: LocationFields;
 }
 
-export class OfferBodyDto implements Omit<CreateOfferDto, 'author'> {
+export class OfferBodyDto implements CreateOfferBody {
   @Expose()
   @IsString()
-  @Length(10, 100)
+  @Length(OfferConstraint.Title.Min, OfferConstraint.Title.Max)
   public title!: string;
 
   @Expose()
   @IsString()
-  @Length(20, 1024)
+  @Length(OfferConstraint.Description.Min, OfferConstraint.Description.Max)
   public description!: string;
 
   @Expose()
-  @Type(() => Date)
-  @IsDate()
-  public postDate!: Date;
+  @IsRFC3339()
+  @IsISO8601({strict: true, strictSeparator: true})
+  public postDate!: string;
 
   @Expose()
   @IsObject()
   @ValidateNested()
   @Type(() => CityFields)
+  @ValidateBy({
+    name: 'hasCityCoordinates',
+    validator: {
+      validate: hasCityCoordinates,
+      defaultMessage: () => 'Координаты города не соответствуют его названию.',
+    },
+  })
   public city!: CityFields;
 
   @Expose()
-  @IsUrl(URL_OPTIONS)
+  @IsUrl(IMAGE_URL_OPTIONS)
   public previewImage!: string;
 
   @Expose()
   @IsArray()
-  @ArrayMinSize(6)
-  @ArrayMaxSize(6)
-  @IsUrl(URL_OPTIONS, {each: true})
+  @ArrayMinSize(OfferConstraint.Images)
+  @ArrayMaxSize(OfferConstraint.Images)
+  @IsUrl(IMAGE_URL_OPTIONS, {each: true})
   public images!: string[];
 
   @Expose()
@@ -96,25 +111,25 @@ export class OfferBodyDto implements Omit<CreateOfferDto, 'author'> {
 
   @Expose()
   @IsInt()
-  @Min(1)
-  @Max(8)
+  @Min(OfferConstraint.Rooms.Min)
+  @Max(OfferConstraint.Rooms.Max)
   public rooms!: number;
 
   @Expose()
   @IsInt()
-  @Min(1)
-  @Max(10)
+  @Min(OfferConstraint.Guests.Min)
+  @Max(OfferConstraint.Guests.Max)
   public guests!: number;
 
   @Expose()
   @IsInt()
-  @Min(100)
-  @Max(100000)
+  @Min(OfferConstraint.Price.Min)
+  @Max(OfferConstraint.Price.Max)
   public price!: number;
 
   @Expose()
   @IsArray()
-  @ArrayMinSize(1)
+  @ArrayMinSize(OfferConstraint.MinFacilities)
   @ArrayUnique()
   @IsEnum(Facility, {each: true})
   public facilities!: Facility[];
@@ -125,92 +140,3 @@ export class OfferBodyDto implements Omit<CreateOfferDto, 'author'> {
   @Type(() => LocationFields)
   public location!: LocationFields;
 }
-
-export class UpdateOfferBodyDto implements Partial<Omit<CreateOfferDto, 'author'>> {
-  @Expose()
-  @IsOptional()
-  @IsString()
-  @Length(10, 100)
-  public title?: string;
-
-  @Expose()
-  @IsOptional()
-  @IsString()
-  @Length(20, 1024)
-  public description?: string;
-
-  @Expose()
-  @IsOptional()
-  @Type(() => Date)
-  @IsDate()
-  public postDate?: Date;
-
-  @Expose()
-  @IsOptional()
-  @IsObject()
-  @ValidateNested()
-  @Type(() => CityFields)
-  public city?: CityFields;
-
-  @Expose()
-  @IsOptional()
-  @IsUrl(URL_OPTIONS)
-  public previewImage?: string;
-
-  @Expose()
-  @IsOptional()
-  @IsArray()
-  @ArrayMinSize(6)
-  @ArrayMaxSize(6)
-  @IsUrl(URL_OPTIONS, {each: true})
-  public images?: string[];
-
-  @Expose()
-  @IsOptional()
-  @IsBoolean()
-  public isPremium?: boolean;
-
-  @Expose()
-  @IsOptional()
-  @IsEnum(HousingType)
-  public type?: HousingType;
-
-  @Expose()
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(8)
-  public rooms?: number;
-
-  @Expose()
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(10)
-  public guests?: number;
-
-  @Expose()
-  @IsOptional()
-  @IsInt()
-  @Min(100)
-  @Max(100000)
-  public price?: number;
-
-  @Expose()
-  @IsOptional()
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayUnique()
-  @IsEnum(Facility, {each: true})
-  public facilities?: Facility[];
-
-  @Expose()
-  @IsOptional()
-  @IsObject()
-  @ValidateNested()
-  @Type(() => LocationFields)
-  public location?: LocationFields;
-}
-
-export type CreateOfferBody = Omit<OfferBodyDto, 'postDate'> & {postDate: string};
-export type UpdateOfferBody = Partial<CreateOfferBody>;

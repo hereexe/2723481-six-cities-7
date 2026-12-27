@@ -21,10 +21,10 @@ test('URI encodes credentials and supports IPv6', () => {
     'mongodb://user%40host:p%3Aa%2Fss@[::1]:27017/six-cities?authSource=admin');
 });
 
-test('import requires connection settings', () => {
-  const result = spawnSync(process.execPath, [cli, '--import', 'mocks/test.tsv'], {encoding: 'utf8'});
+test('import requires a TSV path', () => {
+  const result = spawnSync(process.execPath, [cli, '--import'], {encoding: 'utf8'});
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /--import <path> <mongodb-uri> <salt>/);
+  assert.match(result.stderr, /--import/);
 });
 
 test('MongoDB import saves documents, reuses authors and closes connections on errors', {
@@ -73,6 +73,7 @@ test('MongoDB import saves documents, reuses authors and closes connections on e
     assert.ok(offer.createdAt instanceof Date);
     assert.ok(offer.updatedAt instanceof Date);
     assert.equal(offer.commentsCount, 0);
+    assert.equal(offer.rating, source.rating);
     assert.equal(offer.city.name, source.city.name);
     assert.equal(offer.location.latitude, source.location.latitude);
     assert.equal((await offer.populate('author')).author.email, source.author.email);
@@ -89,6 +90,26 @@ test('MongoDB import saves documents, reuses authors and closes connections on e
       assert.doesNotMatch(failed.stdout, /Импорт завершён/);
     }
     assert.equal(await OfferModel.countDocuments(), 2);
+    // Явно задаём временную БД и запускаем из чистого каталога без проектного .env.
+    if (connectionUri.protocol === 'mongodb:' && connectionUri.hostname === '127.0.0.1') {
+      await writeFile(file, sourceLine);
+      const imported = spawnSync(process.execPath, [cli, '--import', file], {
+        cwd: directory,
+        env: {
+          ...process.env,
+          DB_HOST: connectionUri.hostname,
+          DB_PORT: connectionUri.port || '27017',
+          DB_NAME: databaseName,
+          DB_USER: decodeURIComponent(connectionUri.username),
+          DB_PASSWORD: decodeURIComponent(connectionUri.password),
+          SALT: salt,
+        },
+        encoding: 'utf8', timeout: 15000,
+      });
+      assert.ifError(imported.error);
+      assert.equal(imported.status, 0, imported.stderr);
+      assert.equal(await OfferModel.countDocuments(), 3);
+    }
   } finally {
     // Удаляется только уникальная база, созданная этим тестом.
     if (mongoose.connection.name === databaseName) {

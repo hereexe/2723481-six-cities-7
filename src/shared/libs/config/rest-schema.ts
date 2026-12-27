@@ -1,23 +1,25 @@
+import {existsSync, statSync} from 'node:fs';
+import {isAbsolute, relative, sep} from 'node:path';
 import {Schema} from 'convict';
 
-export type RestSchema = {
-  PORT: number;
+export type DatabaseSettings = {
   DB_HOST: string;
   DB_PORT: number;
   DB_NAME: string;
   DB_USER: string;
   DB_PASSWORD: string;
   SALT: string;
+};
+
+export type RestSchema = DatabaseSettings & {
+  PORT: number;
   UPLOAD_DIRECTORY: string;
 };
 
-export const restSchema: Schema<RestSchema> = {
-  PORT: {
-    doc: 'Порт REST API сервера.',
-    format: 'port',
-    default: null,
-    env: 'PORT',
-  },
+export const PORT_FORMAT = 'network-port';
+const MAX_DATABASE_NAME_BYTES = 63;
+
+export const DATABASE_SCHEMA: Schema<DatabaseSettings> = {
   DB_HOST: {
     doc: 'IP-адрес сервера базы данных.',
     format: 'ipaddress',
@@ -26,18 +28,48 @@ export const restSchema: Schema<RestSchema> = {
   },
   SALT: {
     doc: 'Соль для хеширования паролей.',
-    format: (value: unknown): void => {
-      if (typeof value !== 'string' || value.trim().length === 0) {
-        throw new Error('SALT должна быть непустой строкой.');
-      }
-    },
+    format: validateNonEmptyString,
     default: null,
     env: 'SALT',
     sensitive: true,
   },
-  DB_PORT: {doc: 'Порт MongoDB.', format: 'port', default: 27017, env: 'DB_PORT'},
-  DB_NAME: {doc: 'Название базы данных.', format: String, default: 'six-cities', env: 'DB_NAME'},
+  DB_PORT: {doc: 'Порт MongoDB.', format: PORT_FORMAT, default: 27017, env: 'DB_PORT'},
+  DB_NAME: {doc: 'Название базы данных.', format: validateDatabaseName, default: 'six-cities', env: 'DB_NAME'},
   DB_USER: {doc: 'Пользователь MongoDB.', format: String, default: '', env: 'DB_USER'},
   DB_PASSWORD: {doc: 'Пароль MongoDB.', format: String, default: '', env: 'DB_PASSWORD', sensitive: true},
-  UPLOAD_DIRECTORY: {doc: 'Директория для загрузки файлов.', format: String, default: 'upload', env: 'UPLOAD_DIRECTORY'},
 };
+
+export const REST_SCHEMA: Schema<RestSchema> = {
+  ...DATABASE_SCHEMA,
+  PORT: {doc: 'Порт REST API сервера.', format: PORT_FORMAT, default: null, env: 'PORT'},
+  UPLOAD_DIRECTORY: {
+    doc: 'Директория для загрузки файлов.',
+    format: validateUploadDirectory,
+    default: 'upload',
+    env: 'UPLOAD_DIRECTORY',
+  },
+};
+
+function validateNonEmptyString(value: unknown): asserts value is string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error('Значение должно быть непустой строкой.');
+  }
+}
+
+function validateDatabaseName(value: unknown): void {
+  validateNonEmptyString(value);
+  if (!/^[\p{L}\p{N}_-]+$/u.test(value) || Buffer.byteLength(value) > MAX_DATABASE_NAME_BYTES) {
+    throw new Error(`Укажите имя до ${MAX_DATABASE_NAME_BYTES} байт из букв, цифр, дефисов и подчёркиваний.`);
+  }
+}
+
+function validateUploadDirectory(value: unknown): void {
+  validateNonEmptyString(value);
+  const projectPath = relative(value, process.cwd());
+  if (!isAbsolute(projectPath) && projectPath !== '..' && !projectPath.startsWith(`..${sep}`)) {
+    throw new Error('Для загрузки файлов укажите отдельный каталог.');
+  }
+  if (existsSync(value) && !statSync(value).isDirectory()) {
+    throw new Error('Путь загрузки указывает на файл.');
+  }
+}

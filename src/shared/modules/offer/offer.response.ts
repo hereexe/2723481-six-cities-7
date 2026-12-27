@@ -1,6 +1,6 @@
 import {Expose, Type} from 'class-transformer';
 import {Facility, HousingType} from '../../../types/offer.type.js';
-import {toResponse} from '../../libs/http/response-object.js';
+import {createResponse} from '../../libs/http/response-object.js';
 import {UserResponse} from '../user/user.response.js';
 import {CityFields, LocationFields} from './dto/offer-body.dto.js';
 import {OfferView} from './offer-service.interface.js';
@@ -29,10 +29,10 @@ export class OfferResponse extends OfferSummaryResponse {
   @Expose() @Type(() => UserResponse) public author!: UserResponse;
 }
 
-export function toOfferSummary(offer: OfferView): OfferSummaryResponse {
-  return toResponse(OfferSummaryResponse, {...offer, id: offer._id.toString()});
+export function createOfferSummary(offer: OfferView): OfferSummaryResponse {
+  return createResponse(OfferSummaryResponse, {...offer, id: offer._id.toString()});
 }
 
-export function toOfferResponse(offer: OfferView, author: UserResponse): OfferResponse {
-  return toResponse(OfferResponse, {...offer, id: offer._id.toString(), author});
+export function createOfferResponse(offer: OfferView, author: UserResponse): OfferResponse {
+  return createResponse(OfferResponse, {...offer, id: offer._id.toString(), author});
 }

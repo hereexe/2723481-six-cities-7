@@ -15,7 +15,7 @@ import {
 import Spinner from '../../components/spinner/spinner';
 import { capitalize, getStarsWidth, pluralize } from '../../utils';
 import { CommentAuth } from '../../types/types';
-import { getIsAuthorized } from '../../store/user-process/selectors';
+import { getAuthorizationStatus, getUser } from '../../store/user-process/selectors';
 import {
   getIsOfferLoading,
   getPremiumOffers,
@@ -23,14 +23,13 @@ import {
   selectComments,
   getCommentStatus,
 } from '../../store/site-data/selectors';
-import { getUser } from '../../store/user-process/selectors';
 import Bookmark from '../../components/bookmark/bookmark';
-import { AppRoute } from '../../const';
+import { AppRoute, AuthorizationStatus } from '../../const';
 
 const Property = (): JSX.Element | null => {
   const params = useParams();
   const dispatch = useAppDispatch();
-  const isAuthorized = useAppSelector(getIsAuthorized);
+  const authorizationStatus = useAppSelector(getAuthorizationStatus);
   const isOfferLoading = useAppSelector(getIsOfferLoading);
   const user = useAppSelector(getUser);
   const offer = useAppSelector(getOffer);
@@ -38,25 +37,27 @@ const Property = (): JSX.Element | null => {
   const comments = useAppSelector(selectComments);
   const commentStatus = useAppSelector(getCommentStatus);
 
-  useEffect(() => {
-    const { id } = params;
-    if (id) {
-      dispatch(fetchOffer(id));
-      dispatch(fetchComments(id));
-    }
-  }, [params, dispatch]);
+  const offerId = params.id;
+  const cityName = offer?.city.name;
 
   useEffect(() => {
-    if (offer) {
-      dispatch(fetchPremiumOffers(offer.city.name));
+    if (offerId && authorizationStatus !== AuthorizationStatus.Unknown) {
+      dispatch(fetchOffer(offerId));
+      dispatch(fetchComments(offerId));
     }
-  }, [dispatch, offer]);
+  }, [offerId, authorizationStatus, dispatch]);
 
-  if (isOfferLoading) {
+  useEffect(() => {
+    if (cityName && offerId === offer?.id) {
+      dispatch(fetchPremiumOffers(cityName));
+    }
+  }, [dispatch, cityName, offerId, offer?.id]);
+
+  if (isOfferLoading || authorizationStatus === AuthorizationStatus.Unknown) {
     return <Spinner />;
   }
 
-  if (!offer) {
+  if (!offer || offerId !== offer.id) {
     return null;
   }
 
@@ -77,7 +78,7 @@ const Property = (): JSX.Element | null => {
     city,
     location,
   } = offer;
-  const isAuthor = host.email === user;
+  const isAuthor = host.email === user?.email;
   const locations = premiumOffers.map(
     ({ id: premiumId, location: premiumLocation }) => ({
       id: premiumId,
@@ -100,9 +101,9 @@ const Property = (): JSX.Element | null => {
         <section className="property">
           <div className="property__gallery-container container">
             <div className="property__gallery">
-              {Array.from(new Set(images)).map((image) => (
-                <div key={image} className="property__image-wrapper">
-                  <img className="property__image" src={image} alt="Studio" />
+              {images.map((image, index) => (
+                <div key={`${image}-${index + 1}`} className="property__image-wrapper">
+                  <img className="property__image" src={image} alt={`${title} (${index + 1})`} />
                 </div>
               ))}
             </div>
@@ -160,7 +161,7 @@ const Property = (): JSX.Element | null => {
                 <span className="property__price-text">&nbsp;night</span>
               </div>
               <div className="property__inside">
-                <h2 className="property__inside-title">What`&apos;s inside</h2>
+                <h2 className="property__inside-title">What&apos;s inside</h2>
                 {goods.length > 0 && (
                   <ul className="property__inside-list">
                     {goods.map((good) => (
@@ -198,7 +199,7 @@ const Property = (): JSX.Element | null => {
               </div>
               <ReviewList
                 reviews={comments}
-                isAuthorized={isAuthorized}
+                isAuthorized={authorizationStatus === AuthorizationStatus.Auth}
                 onSubmit={handleFormSubmit}
                 submitStatus={commentStatus}
               />

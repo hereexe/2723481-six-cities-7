@@ -1,8 +1,45 @@
-import {Facility, HousingType, Offer} from '../types/offer.type.js';
-import {UserType} from '../types/user.type.js';
+import 'reflect-metadata';
+import {plainToInstance, Type} from 'class-transformer';
+import {IsBoolean, IsNumber, IsObject, IsOptional, IsUrl, Max, Min, ValidateNested, validateSync} from 'class-validator';
+import {OfferBodyDto} from '../shared/modules/offer/dto/offer-body.dto.js';
+import {IMAGE_URL_OPTIONS, OfferConstraint} from '../shared/modules/offer/offer.constants.js';
+import {CreateUserDto} from '../shared/modules/user/dto/create-user.dto.js';
+import {Offer} from '../types/offer.type.js';
 
 const LIST_SEPARATOR = ';';
 const EXPECTED_FIELD_COUNT = 23;
+
+class ImportAuthorDto extends CreateUserDto {
+  @IsOptional()
+  @IsUrl(IMAGE_URL_OPTIONS)
+  public avatarPath?: string;
+}
+
+class ImportOfferDto extends OfferBodyDto {
+  @IsNumber({maxDecimalPlaces: 1})
+  @Min(OfferConstraint.Rating.Min)
+  @Max(OfferConstraint.Rating.Max)
+  public rating!: number;
+
+  @IsBoolean()
+  public isFavorite!: boolean;
+
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ImportAuthorDto)
+  public author!: ImportAuthorDto;
+}
+
+function parseFlag(value: string): boolean {
+  if (value !== 'true' && value !== 'false') {
+    throw new Error('Ожидалось логическое значение true или false.');
+  }
+  return value === 'true';
+}
+
+function parseNumber(value: string): number {
+  return /^-?\d+(?:\.\d+)?$/.test(value) ? Number(value) : NaN;
+}
 
 export function createOffer(line: string): Offer {
   const fields = line.split('\t');
@@ -37,38 +74,42 @@ export function createOffer(line: string): Offer {
     longitude
   ] = fields;
 
-  return {
+  const offer = plainToInstance(ImportOfferDto, {
     title,
     description,
-    postDate: new Date(postDate),
+    postDate,
     city: {
       name: cityName,
       location: {
-        latitude: Number(cityLatitude),
-        longitude: Number(cityLongitude)
+        latitude: parseNumber(cityLatitude),
+        longitude: parseNumber(cityLongitude)
       }
     },
     previewImage,
     images: images.split(LIST_SEPARATOR),
-    isPremium: isPremium === 'true',
-    isFavorite: isFavorite === 'true',
-    rating: Number(rating),
-    type: housingType as HousingType,
-    rooms: Number(rooms),
-    guests: Number(guests),
-    price: Number(price),
-    facilities: facilities.split(LIST_SEPARATOR) as Facility[],
+    isPremium: parseFlag(isPremium),
+    isFavorite: parseFlag(isFavorite),
+    rating: parseNumber(rating),
+    type: housingType,
+    rooms: parseNumber(rooms),
+    guests: parseNumber(guests),
+    price: parseNumber(price),
+    facilities: facilities.split(LIST_SEPARATOR),
     author: {
       name: authorName,
       email: authorEmail,
       avatarPath: authorAvatar || undefined,
       password: authorPassword,
-      type: authorType as UserType
+      type: authorType
     },
-    commentsCount: 0,
     location: {
-      latitude: Number(latitude),
-      longitude: Number(longitude)
+      latitude: parseNumber(latitude),
+      longitude: parseNumber(longitude)
     }
-  };
+  });
+  const errors = validateSync(offer);
+  if (errors.length > 0) {
+    throw new Error(`Некорректные поля TSV: ${errors.map((error) => error.property).join(', ')}.`);
+  }
+  return {...offer, postDate: new Date(offer.postDate), commentsCount: 0};
 }

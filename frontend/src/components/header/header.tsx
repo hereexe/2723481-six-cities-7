@@ -21,7 +21,7 @@ const Header = () => {
     }
   };
 
-  const RootClassName: Record<AppRoute, string> = {
+  const rootClassNames: Record<AppRoute, string> = {
     [AppRoute.Root]: 'page--gray page--main',
     [AppRoute.Login]: 'page--gray page--login',
     [AppRoute.Register]: 'page--gray page--login',
@@ -33,7 +33,7 @@ const Header = () => {
   };
 
   return (
-    <div className={`page ${RootClassName[pathname]}`}>
+    <div className={`page ${rootClassNames[pathname] ?? ''}`}>
       <header className="header">
         <div className="container">
           <div className="header__wrapper">
@@ -41,7 +41,7 @@ const Header = () => {
               <Link className="header__logo-link header__logo-link--active" to={AppRoute.Root}>
                 <img
                   className="header__logo"
-                  src="img/logo.svg"
+                  src="/img/logo.svg"
                   alt="6 cities logo"
                   width="81"
                   height="41"
@@ -50,7 +50,7 @@ const Header = () => {
             </div>
             <nav className="header__nav">
               <ul className="header__nav-list">
-                {isAuthorized && (
+                {user && (
                   <>
                     <li className="header__nav-item header__nav-item--new">
                       <Link className="header__nav-link header__nav-link--new" to={AppRoute.Add}>
@@ -62,9 +62,11 @@ const Header = () => {
                         className="header__nav-link header__nav-link--profile"
                         to={AppRoute.Favorites}
                       >
-                        <div className="header__avatar-wrapper user__avatar-wrapper"></div>
+                        <div className="header__avatar-wrapper user__avatar-wrapper">
+                          <img className="user__avatar" src={user.avatarUrl} alt={user.name} width={20} height={20} />
+                        </div>
                         <span className="header__user-name user__name">
-                          {user}
+                          {user.email}
                         </span>
                         <span className="header__favorite-count">{favoriteOffers.length}</span>
                       </Link>

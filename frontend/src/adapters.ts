@@ -63,23 +63,13 @@ export type CreateOfferPayload = {
   location: Location;
 };
 
-export type UpdateOfferPayload = Partial<CreateOfferPayload>;
+type UpdateOfferPayload = Omit<CreateOfferPayload, 'postDate'>;
 
 const EMPTY_USER: User = {
   name: '',
   email: '',
   avatarUrl: '',
   isPro: false,
-};
-
-const IMAGES_COUNT = 6;
-
-const normalizeImages = (previewImage: string, images?: string[]): string[] => {
-  if (images && images.length === IMAGES_COUNT) {
-    return images;
-  }
-
-  return Array.from({ length: IMAGES_COUNT }, (_, index) => images?.[index] || previewImage);
 };
 
 export const adaptUserToClient = (user: BackendUser): User => ({
@@ -120,13 +110,12 @@ export const adaptCommentToClient = (comment: BackendComment): Comment => ({
   user: adaptUserToClient(comment.author),
 });
 
-export const adaptNewOfferToServer = (offer: NewOffer): CreateOfferPayload => ({
+export const adaptEditOfferToServer = (offer: NewOffer): UpdateOfferPayload => ({
   title: offer.title,
   description: offer.description,
-  postDate: new Date().toISOString(),
   city: offer.city,
   previewImage: offer.previewImage,
-  images: normalizeImages(offer.previewImage),
+  images: offer.images,
   isPremium: offer.isPremium,
   type: offer.type,
   rooms: offer.bedrooms,
@@ -136,17 +125,7 @@ export const adaptNewOfferToServer = (offer: NewOffer): CreateOfferPayload => ({
   location: offer.location,
 });
 
-export const adaptEditOfferToServer = (offer: Offer): UpdateOfferPayload => ({
-  title: offer.title,
-  description: offer.description,
-  city: offer.city,
-  previewImage: offer.previewImage,
-  images: normalizeImages(offer.previewImage, offer.images),
-  isPremium: offer.isPremium,
-  type: offer.type,
-  rooms: offer.bedrooms,
-  guests: offer.maxAdults,
-  price: offer.price,
-  facilities: offer.goods,
-  location: offer.location,
+export const adaptNewOfferToServer = (offer: NewOffer): CreateOfferPayload => ({
+  ...adaptEditOfferToServer(offer),
+  postDate: new Date().toISOString(),
 });

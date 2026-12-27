@@ -1,14 +1,10 @@
 import {MockOffer} from '../types/mock-offer.type.js';
 import {Facility, Offer} from '../types/offer.type.js';
+import {OfferConstraint} from '../shared/modules/offer/offer.constants.js';
 import {getRandomBoolean, getRandomFloat, getRandomInteger, getRandomItem, getRandomItems} from './random.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DAYS_AGO = 7;
-
-const Rating = {Min: 1, Max: 5} as const;
-const Rooms = {Min: 1, Max: 8} as const;
-const Guests = {Min: 1, Max: 10} as const;
-const Price = {Min: 100, Max: 100000} as const;
 
 export function generateOffer(templates: MockOffer[]): Offer {
   const template = getRandomItem(templates);
@@ -19,10 +15,10 @@ export function generateOffer(templates: MockOffer[]): Offer {
     images: getRandomItems(template.images, template.images.length),
     isPremium: getRandomBoolean(),
     isFavorite: getRandomBoolean(),
-    rating: getRandomFloat(Rating.Min, Rating.Max),
-    rooms: getRandomInteger(Rooms.Min, Rooms.Max),
-    guests: getRandomInteger(Guests.Min, Guests.Max),
-    price: getRandomInteger(Price.Min, Price.Max),
+    rating: getRandomFloat(OfferConstraint.Rating.Min, OfferConstraint.Rating.Max),
+    rooms: getRandomInteger(OfferConstraint.Rooms.Min, OfferConstraint.Rooms.Max),
+    guests: getRandomInteger(OfferConstraint.Guests.Min, OfferConstraint.Guests.Max),
+    price: getRandomInteger(OfferConstraint.Price.Min, OfferConstraint.Price.Max),
     facilities: getRandomItems(Object.values(Facility)),
     commentsCount: 0
   };

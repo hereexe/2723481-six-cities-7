@@ -7,7 +7,7 @@ import { Token } from './utils';
 const BACKEND_URL = process.env.REACT_APP_API_URL || 'http://localhost:4000';
 const REQUEST_TIMEOUT = 5000;
 
-export const createAPI = (): AxiosInstance => {
+export const createAPI = (onUnauthorized: () => void): AxiosInstance => {
   const api = axios.create({
     baseURL: BACKEND_URL,
     timeout: REQUEST_TIMEOUT,
@@ -17,7 +17,10 @@ export const createAPI = (): AxiosInstance => {
     (config: AxiosRequestConfig) => {
       const token = Token.get();
 
-      if (token) {
+      const isAuthForm = config.method === 'post' &&
+        (config.url === ApiRoute.Login || config.url === ApiRoute.Register);
+
+      if (token && !isAuthForm && !config.headers.Authorization) {
         config.headers.Authorization = `Bearer ${token}`;
       }
 
@@ -28,6 +31,12 @@ export const createAPI = (): AxiosInstance => {
   api.interceptors.response.use(
     (response) => response,
     (error: AxiosError<{ message?: string; error?: string }>) => {
+      const token = Token.get();
+      if (error.response?.status === HttpCode.NoAuth &&
+        token && error.config?.headers?.Authorization === `Bearer ${token}`) {
+        onUnauthorized();
+      }
+
       const isAnonymousStatusCheck =
         error.response?.status === HttpCode.NoAuth &&
         error.config?.method === 'get' &&
