@@ -1,7 +1,8 @@
 import { createSlice } from '@reduxjs/toolkit';
 
 import type { SiteData } from '../../types/state';
-import { StoreSlice, SubmitStatus } from '../../const';
+import type { Offer } from '../../types/types';
+import { MAX_COMMENTS, StoreSlice, SubmitStatus } from '../../const';
 import {
   fetchOffers,
   fetchOffer,
@@ -20,12 +21,26 @@ const initialState: SiteData = {
   offers: [],
   isOffersLoading: false,
   offer: null,
+  offerId: null,
   isOfferLoading: false,
   favoriteOffers: [],
   isFavoriteOffersLoading: false,
   premiumOffers: [],
   comments: [],
   commentStatus: SubmitStatus.Still,
+};
+
+const updateOffer = (state: SiteData, updatedOffer: Offer) => {
+  const { id } = updatedOffer;
+  for (const offers of [state.offers, state.favoriteOffers, state.premiumOffers]) {
+    const index = offers.findIndex((offer) => offer.id === id);
+    if (index !== -1) {
+      offers[index] = updatedOffer;
+    }
+  }
+  if (state.offerId === id) {
+    state.offer = updatedOffer;
+  }
 };
 
 export const siteData = createSlice({
@@ -54,64 +69,78 @@ export const siteData = createSlice({
       .addCase(fetchFavoriteOffers.rejected, (state) => {
         state.isFavoriteOffersLoading = false;
       })
-      .addCase(fetchOffer.pending, (state) => {
-        state.isOfferLoading = true;
+      .addCase(fetchOffer.pending, (state, action) => {
+        const id = action.meta.arg;
+        if (state.offerId !== id) {
+          state.offer = null;
+          state.offerId = id;
+          state.comments = [];
+          state.commentStatus = SubmitStatus.Still;
+          state.premiumOffers = [];
+        }
+        state.isOfferLoading = !state.offer;
       })
       .addCase(fetchOffer.fulfilled, (state, action) => {
-        state.offer = action.payload;
-        state.isOfferLoading = false;
+        updateOffer(state, action.payload);
+        if (action.meta.arg === state.offerId) {
+          state.isOfferLoading = false;
+        }
       })
-      .addCase(fetchOffer.rejected, (state) => {
-        state.isOfferLoading = false;
+      .addCase(fetchOffer.rejected, (state, action) => {
+        if (action.meta.arg === state.offerId) {
+          state.isOfferLoading = false;
+        }
       })
       .addCase(fetchPremiumOffers.fulfilled, (state, action) => {
-        state.premiumOffers = action.payload;
+        if (action.meta.arg === state.offer?.city.name) {
+          state.premiumOffers = action.payload;
+        }
       })
       .addCase(fetchComments.fulfilled, (state, action) => {
-        state.comments = action.payload;
+        if (action.meta.arg === state.offerId) {
+          state.comments = action.payload;
+        }
       })
       .addCase(postComment.pending, (state) => {
         state.commentStatus = SubmitStatus.Pending;
       })
       .addCase(postComment.fulfilled, (state, action) => {
-        state.comments = [action.payload, ...state.comments];
-        state.commentStatus = SubmitStatus.Fullfilled;
+        if (action.meta.arg.id === state.offerId) {
+          state.comments = [action.payload, ...state.comments].slice(0, MAX_COMMENTS);
+          state.commentStatus = SubmitStatus.Fullfilled;
+        }
       })
       .addCase(postComment.rejected, (state) => {
         state.commentStatus = SubmitStatus.Rejected;
       })
       .addCase(postOffer.fulfilled, (state, action) => {
         state.offers = [action.payload, ...state.offers];
-        state.offer = action.payload;
       })
       .addCase(editOffer.fulfilled, (state, action) => {
-        const updatedOffer = action.payload;
-        state.offers = state.offers.map((offer) => offer.id === updatedOffer.id ? updatedOffer : offer);
-        state.offer = updatedOffer;
+        updateOffer(state, action.payload);
       })
       .addCase(deleteOffer.fulfilled, (state, action) => {
         const deletedOfferId = action.payload;
         state.offers = state.offers.filter((offer) => offer.id !== deletedOfferId);
         state.favoriteOffers = state.favoriteOffers.filter((offer) => offer.id !== deletedOfferId);
+        state.premiumOffers = state.premiumOffers.filter((offer) => offer.id !== deletedOfferId);
         if (state.offer?.id === deletedOfferId) {
           state.offer = null;
+          state.offerId = null;
         }
       })
       .addCase(logoutUser.fulfilled, (state) => {
         state.favoriteOffers = [];
+        state.premiumOffers = [];
+        state.offer = null;
+        state.offerId = null;
       })
       .addCase(postFavorite.fulfilled, (state, action) => {
         const updatedOffer = action.payload;
-        state.offers = state.offers.map((offer) => offer.id === updatedOffer.id ? updatedOffer : offer);
-
-        if (state.offer && state.offer.id === updatedOffer.id) {
-          state.offer = updatedOffer;
-        }
-
+        state.favoriteOffers = state.favoriteOffers.filter((offer) => offer.id !== updatedOffer.id);
+        updateOffer(state, updatedOffer);
         if (updatedOffer.isFavorite) {
-          state.favoriteOffers = state.favoriteOffers.concat(updatedOffer);
-        } else {
-          state.favoriteOffers = state.favoriteOffers.filter((favoriteOffer) => favoriteOffer.id !== updatedOffer.id);
+          state.favoriteOffers.push(updatedOffer);
         }
       });
   }

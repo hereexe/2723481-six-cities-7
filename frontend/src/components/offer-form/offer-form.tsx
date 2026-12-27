@@ -1,48 +1,15 @@
 import { FormEvent, useCallback, useState } from 'react';
 import Select from 'react-select';
 
-import { City, NewOffer, Offer } from '../../types/types';
+import { NewOffer, Offer } from '../../types/types';
 
 import LocationPicker from '../location-picker/location-picker';
-import { CITIES, CityLocation, GOODS, TYPES } from '../../const';
+import { CITIES, CityLocation, GOODS, IMAGE_COUNT, TYPES } from '../../const';
 import { capitalize } from '../../utils';
+import './offer-form.css';
 
-enum FormFieldName {
-  title = 'title',
-  description = 'description',
-  cityName = 'cityName',
-  previewImage = 'previewImage',
-  isPremium = 'isPremium',
-  type = 'type',
-  bedrooms = 'bedrooms',
-  maxAdults = 'maxAdults',
-  price = 'price',
-  good = 'good-',
-}
-
-const getGoods = (
-  entries: IterableIterator<[string, FormDataEntryValue]>
-): string[] => {
-  const chosenGoods: string[] = [];
-  for (const entry of entries) {
-    if (entry[0].startsWith(FormFieldName.good)) {
-      chosenGoods.push(entry[0].slice(5));
-    }
-  }
-  return chosenGoods;
-};
-
-const getCity = (cityName: FormDataEntryValue | null): City => {
-  const name = String(cityName);
-  if (cityName && CITIES.includes(name)) {
-    return {
-      name,
-      location: CityLocation[name],
-    };
-  }
-
-  return { name: CITIES[0], location: CityLocation[CITIES[0]] };
-};
+const IMAGE_URL_PATTERN = 'https?://.+';
+const IMAGE_IDS = Array.from({ length: IMAGE_COUNT }, (_, index) => `image-${index + 1}`);
 
 type OfferFormProps<T> = {
   offer: T;
@@ -58,20 +25,26 @@ const OfferForm = <T extends Offer | NewOffer>({
     description,
     city,
     previewImage,
+    images,
     isPremium,
     type,
     bedrooms,
     maxAdults,
     price,
-    goods: chosenGoods,
+    goods,
     location,
   } = offer;
   const [chosenLocation, setChosenLocation] = useState(location);
   const [chosenCity, setChosenCity] = useState(city);
+  const [chosenGoods, setChosenGoods] = useState(goods);
 
   const handleCityChange = (value: keyof typeof CityLocation) => {
-    setChosenCity(getCity(value));
+    setChosenCity({ name: value, location: CityLocation[value] });
     setChosenLocation(CityLocation[value]);
+  };
+
+  const handleGoodChange = (good: string, checked: boolean) => {
+    setChosenGoods((items) => checked ? [...items, good] : items.filter((item) => item !== good));
   };
 
   const handleLocationChange = useCallback(
@@ -81,22 +54,22 @@ const OfferForm = <T extends Offer | NewOffer>({
     []
   );
 
-  const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const formData = new FormData(form);
+  const handleFormSubmit = (evt: FormEvent<HTMLFormElement>) => {
+    evt.preventDefault();
+    const formData = new FormData(evt.currentTarget);
     const data = {
       ...offer,
-      title: formData.get(FormFieldName.title),
-      description: formData.get(FormFieldName.description),
-      city: getCity(formData.get(FormFieldName.cityName)),
-      previewImage: formData.get(FormFieldName.previewImage),
-      isPremium: Boolean(formData.get(FormFieldName.isPremium)),
-      type: formData.get(FormFieldName.type),
-      bedrooms: Number(formData.get(FormFieldName.bedrooms)),
-      maxAdults: Number(formData.get(FormFieldName.maxAdults)),
-      price: Number(formData.get(FormFieldName.price)),
-      goods: getGoods(formData.entries()),
+      title: String(formData.get('title')),
+      description: String(formData.get('description')),
+      city: { name: chosenCity.name, location: CityLocation[chosenCity.name] },
+      previewImage: String(formData.get('previewImage')),
+      images: formData.getAll('images').map(String),
+      isPremium: formData.has('isPremium'),
+      type: TYPES.find((item) => item === formData.get('type')) ?? type,
+      bedrooms: Number(formData.get('bedrooms')),
+      maxAdults: Number(formData.get('maxAdults')),
+      price: Number(formData.get('price')),
+      goods: chosenGoods,
       location: chosenLocation,
     };
 
@@ -118,7 +91,7 @@ const OfferForm = <T extends Offer | NewOffer>({
           <input
             className="form__input title-fieldset__text-input"
             placeholder="Title"
-            name={FormFieldName.title}
+            name="title"
             id="title"
             required
             minLength={10}
@@ -130,7 +103,7 @@ const OfferForm = <T extends Offer | NewOffer>({
           <input
             className="form__input"
             type="checkbox"
-            name={FormFieldName.isPremium}
+            name="isPremium"
             id="isPremium"
             defaultChecked={isPremium}
           />
@@ -146,7 +119,7 @@ const OfferForm = <T extends Offer | NewOffer>({
         <textarea
           className="form__input offer-form__textarea"
           placeholder="Description"
-          name={FormFieldName.description}
+          name="description"
           id="description"
           required
           minLength={20}
@@ -162,12 +135,33 @@ const OfferForm = <T extends Offer | NewOffer>({
           className="form__input offer-form__text-input"
           type="url"
           placeholder="Preview image"
-          name={FormFieldName.previewImage}
+          name="previewImage"
+          pattern={IMAGE_URL_PATTERN}
+          title="Enter an http:// or https:// URL"
           id="previewImage"
           required
           defaultValue={previewImage}
         />
       </div>
+      <fieldset className="offer-form__photos">
+        <legend className="offer-form__label">Property photos</legend>
+        {IMAGE_IDS.map((imageId, index) => (
+          <label key={imageId} htmlFor={imageId}>
+            Photo {index + 1}
+            <input
+              className="form__input offer-form__text-input"
+              type="url"
+              name="images"
+              id={imageId}
+              placeholder="https://example.com/photo.jpg"
+              pattern={IMAGE_URL_PATTERN}
+              title="Enter an http:// or https:// URL"
+              required
+              defaultValue={images[index]}
+            />
+          </label>
+        ))}
+      </fieldset>
       <fieldset className="type-fieldset">
         <div className="form__input-wrapper">
           <label htmlFor="type" className="type-fieldset__label">
@@ -176,8 +170,8 @@ const OfferForm = <T extends Offer | NewOffer>({
           <Select
             className="type-fieldset__select"
             classNamePrefix="react-select"
-            name={FormFieldName.type}
-            id="type"
+            name="type"
+            inputId="type"
             defaultValue={{ value: type, label: capitalize(type) }}
             options={TYPES.map((typeItem) => ({
               value: typeItem,
@@ -193,7 +187,7 @@ const OfferForm = <T extends Offer | NewOffer>({
             className="form__input type-fieldset__number-input"
             type="number"
             placeholder="100"
-            name={FormFieldName.price}
+            name="price"
             id="price"
             required
             min={100}
@@ -210,7 +204,7 @@ const OfferForm = <T extends Offer | NewOffer>({
             className="form__input type-fieldset__number-input"
             type="number"
             placeholder="1"
-            name={FormFieldName.bedrooms}
+            name="bedrooms"
             id="bedrooms"
             required
             min={1}
@@ -227,7 +221,7 @@ const OfferForm = <T extends Offer | NewOffer>({
             className="form__input type-fieldset__number-input"
             type="number"
             placeholder="1"
-            name={FormFieldName.maxAdults}
+            name="maxAdults"
             id="maxAdults"
             required
             min={1}
@@ -238,22 +232,25 @@ const OfferForm = <T extends Offer | NewOffer>({
         </div>
       </fieldset>
       <fieldset className="goods-list">
-        <h2 className="goods-list__title">Goods</h2>
+        <legend className="goods-list__title">Amenities</legend>
         <ul className="goods-list__list">
-          {GOODS.map((good) => (
+          {GOODS.map((good, index) => (
             <li key={good} className="goods-list__item">
               <input
                 type="checkbox"
-                id={good}
-                name={`${FormFieldName.good}${good}`}
-                defaultChecked={chosenGoods.includes(good)}
+                id={`good-${index}`}
+                name="goods"
+                value={good}
+                checked={chosenGoods.includes(good)}
+                onChange={(evt) => handleGoodChange(good, evt.target.checked)}
               />
-              <label className="goods-list__label" htmlFor={good}>
+              <label className="goods-list__label" htmlFor={`good-${index}`}>
                 {good}
               </label>
             </li>
           ))}
         </ul>
+        {chosenGoods.length === 0 && <p role="alert">Select at least one amenity.</p>}
       </fieldset>
       <div className="form__input-wrapper location-picker">
         <label htmlFor="cityName" className="location-picker__label">
@@ -262,8 +259,8 @@ const OfferForm = <T extends Offer | NewOffer>({
         <Select
           className="location-picker__select"
           classNamePrefix="react-select"
-          name={FormFieldName.cityName}
-          id="cityName"
+          name="cityName"
+          inputId="cityName"
           defaultValue={{ value: city.name, label: city.name }}
           options={CITIES.map((cityItem) => ({
             value: cityItem,
@@ -281,7 +278,7 @@ const OfferForm = <T extends Offer | NewOffer>({
         onChange={handleLocationChange}
         location={chosenLocation}
       />
-      <button className="form__submit button" type="submit">
+      <button className="form__submit button" type="submit" disabled={chosenGoods.length === 0}>
         Save
       </button>
     </form>

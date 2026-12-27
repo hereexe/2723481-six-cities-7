@@ -2,8 +2,8 @@ import {Offer} from '../types/offer.type.js';
 
 const LIST_SEPARATOR = ';';
 
-export function offerToTsv(offer: Offer): string {
-  return [
+export function serializeOffer(offer: Offer): string {
+  const fields = [
     offer.title,
     offer.description,
     offer.postDate.toISOString(),
@@ -27,5 +27,9 @@ export function offerToTsv(offer: Offer): string {
     offer.author.type,
     offer.location.latitude,
     offer.location.longitude
-  ].join('\t');
+  ];
+  if (fields.some((value) => /[\t\r\n]/.test(String(value)))) {
+    throw new Error('В полях TSV недопустимы табуляция и перенос строки.');
+  }
+  return fields.join('\t');
 }

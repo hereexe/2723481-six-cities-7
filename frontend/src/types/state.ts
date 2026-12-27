@@ -8,6 +8,7 @@ export type SiteData = {
     offers: Offer[];
     isOffersLoading: boolean;
     offer: Offer | null;
+    offerId: Offer['id'] | null;
     isOfferLoading: boolean;
     favoriteOffers: Offer[];
     isFavoriteOffersLoading: boolean;
@@ -23,7 +24,7 @@ export type SiteProcess = {
 
 export type UserProcess = {
     authorizationStatus: AuthorizationStatus;
-    user: User['email'];
+    user: User | null;
 }
 
 export type State = ReturnType<typeof store.getState>;

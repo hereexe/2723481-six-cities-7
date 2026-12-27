@@ -1,13 +1,15 @@
 import type { History } from 'history';
 import type { AxiosInstance, AxiosError } from 'axios';
 import { createAsyncThunk } from '@reduxjs/toolkit';
+import { toast } from 'react-toastify';
 
-import type { UserAuth, Offer, Comment, CommentAuth, FavoriteAuth, UserRegister, NewOffer } from '../types/types';
+import type { User, UserAuth, Offer, Comment, CommentAuth, FavoriteAuth, UserRegister, NewOffer } from '../types/types';
 import {
   adaptCommentToClient,
   adaptEditOfferToServer,
   adaptNewOfferToServer,
   adaptOfferToClient,
+  adaptUserToClient,
   BackendComment,
   BackendLoginResponse,
   BackendOffer,
@@ -132,28 +134,18 @@ export const fetchComments = createAsyncThunk<Comment[], Offer['id'], { extra: E
     return data.map(adaptCommentToClient);
   });
 
-export const fetchUserStatus = createAsyncThunk<UserAuth['email'], undefined, { extra: Extra }>(
+export const fetchUserStatus = createAsyncThunk<User, undefined, { extra: Extra }>(
   Action.FETCH_USER_STATUS,
   async (_, { dispatch, extra }) => {
     const { api } = extra;
 
-    try {
-      const { data } = await api.get<BackendUser>(ApiRoute.Login);
-      dispatch(fetchFavoriteOffers());
+    const { data } = await api.get<BackendUser>(ApiRoute.Login);
+    dispatch(fetchFavoriteOffers());
 
-      return data.email;
-    } catch (error) {
-      const axiosError = error as AxiosError;
-
-      if (axiosError.response?.status === HttpCode.NoAuth) {
-        Token.drop();
-      }
-
-      return Promise.reject(error);
-    }
+    return adaptUserToClient(data);
   });
 
-export const loginUser = createAsyncThunk<UserAuth['email'], UserAuth, { extra: Extra }>(
+export const loginUser = createAsyncThunk<User, UserAuth, { extra: Extra }>(
   Action.LOGIN_USER,
   async ({ email, password }, { dispatch, extra }) => {
     const { api, history } = extra;
@@ -164,7 +156,7 @@ export const loginUser = createAsyncThunk<UserAuth['email'], UserAuth, { extra: 
     dispatch(fetchFavoriteOffers());
     history.push(AppRoute.Root);
 
-    return data.user.email;
+    return adaptUserToClient(data.user);
   });
 
 export const logoutUser = createAsyncThunk<void, undefined, { extra: Extra }>(
@@ -186,15 +178,16 @@ export const registerUser = createAsyncThunk<void, UserRegister, { extra: Extra 
     });
 
     if (avatar && avatar.size > 0) {
-      const { data: loginData } = await api.post<BackendLoginResponse>(ApiRoute.Login, { email, password });
-      const payload = new FormData();
-      payload.append('avatar', avatar);
-      await api.post(`${ApiRoute.Users}/${data.id}${ApiRoute.Avatar}`, payload, {
-        headers: {
-          Authorization: `Bearer ${loginData.token}`,
-          'Content-Type': 'multipart/form-data',
-        },
-      });
+      try {
+        const { data: loginData } = await api.post<BackendLoginResponse>(ApiRoute.Login, { email, password });
+        const payload = new FormData();
+        payload.append('avatar', avatar);
+        await api.post(`${ApiRoute.Users}/${data.id}${ApiRoute.Avatar}`, payload, {
+          headers: { Authorization: `Bearer ${loginData.token}` },
+        });
+      } catch {
+        toast.warn('Your account was created, but the avatar could not be uploaded. You can sign in now.');
+      }
     }
 
     history.push(AppRoute.Login);

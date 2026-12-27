@@ -21,7 +21,7 @@ const EditOffer = (): JSX.Element | null => {
     }
   }, [params, dispatch]);
 
-  if (isOfferLoading) {
+  if (isOfferLoading || offer?.id !== params.id) {
     return <Spinner />;
   }
 

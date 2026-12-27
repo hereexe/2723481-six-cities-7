@@ -7,7 +7,7 @@
     "api",
     "node.js"
   ],
-  "main": "main.js",
+  "main": "dist/main.js",
   "scripts": {
     "start": "npm run build && node ./dist/main.js",
     "start:dev": "npm run build && node ./dist/main.js | pino-pretty --colorize --translateTime SYS:standard",
@@ -63,7 +63,7 @@
   },
   "type": "module",
   "engines": {
-    "node": "^18.0.0",
+    "node": "^22 || ^24 || >=26",
     "npm": ">=8"
   }
 }

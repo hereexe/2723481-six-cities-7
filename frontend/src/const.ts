@@ -22,13 +22,17 @@ export const GOODS = [
 export const STARS_COUNT = 5;
 export const MAX_PERCENT_STARS_WIDTH = 100;
 
-export const URL_MARKER_DEFAULT = 'img/pin.svg';
-export const URL_MARKER_CURRENT = 'img/pin-active.svg';
+export const URL_MARKER_DEFAULT = '/img/pin.svg';
+export const URL_MARKER_CURRENT = '/img/pin-active.svg';
 export const ZOOM = 13;
 
 export const MAX_COMMENTS = 50;
 export const MIN_COMMENT_LENGTH = 5;
 export const MAX_COMMENT_LENGTH = 1024;
+export const IMAGE_COUNT = 6;
+export const MAX_AVATAR_SIZE = 5 * 1024 * 1024;
+export const AVATAR_TYPES = ['image/jpeg', 'image/png'];
+export const PasswordLength = { Min: 6, Max: 12 } as const;
 
 
 export enum AppRoute {
@@ -108,8 +112,8 @@ export const CityLocation: { [key in CityName]: Location } = {
     longitude: 4.351697,
   },
   Amsterdam: {
-    latitude: 52.37454,
-    longitude: 4.897976,
+    latitude: 52.370216,
+    longitude: 4.895168,
   },
   Hamburg: {
     latitude: 53.550341,

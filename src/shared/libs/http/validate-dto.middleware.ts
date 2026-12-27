@@ -1,5 +1,5 @@
 import {ClassConstructor, plainToInstance} from 'class-transformer';
-import {validate, ValidationError} from 'class-validator';
+import {validate, ValidationError, ValidatorOptions} from 'class-validator';
 import {NextFunction, Request, Response} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {HttpError, ValidationErrorDetail} from './http-error.js';
@@ -22,22 +22,23 @@ function collectErrors(errors: ValidationError[], parentPath = ''): ValidationEr
 }
 
 export class ValidateDtoMiddleware implements Middleware {
-  constructor(private readonly dto: ClassConstructor<object>) {}
+  constructor(
+    private readonly dto: ClassConstructor<object>,
+    private readonly options: ValidatorOptions = {},
+  ) {}
 
-  public async execute(req: Request, _res: Response, next: NextFunction): Promise<void> {
-    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+  public async execute(request: Request, _response: Response, next: NextFunction): Promise<void> {
+    if (!request.body || typeof request.body !== 'object' || Array.isArray(request.body)) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Тело запроса должно быть JSON-объектом.');
     }
 
-    const dtoInstance = plainToInstance(this.dto, req.body, {
-      excludeExtraneousValues: true,
-      exposeUnsetFields: false,
-    });
-    const errors = await validate(dtoInstance);
+    const dtoInstance = plainToInstance(this.dto, request.body, {exposeUnsetFields: false});
+    const errors = await validate(dtoInstance, {...this.options, whitelist: true, forbidNonWhitelisted: true});
     if (errors.length > 0) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Ошибка валидации запроса.', collectErrors(errors));
     }
 
+    request.body = dtoInstance;
     next();
   }
 }

@@ -1,21 +1,14 @@
 import {Expose} from 'class-transformer';
-import {IsEmail, IsEnum, IsString, Length} from 'class-validator';
+import {IsEnum, IsString, Length, Matches} from 'class-validator';
 import {User, UserType} from '../../../../types/user.type.js';
+import {LoginUserDto} from './login-user.dto.js';
 
-export class CreateUserDto implements User {
+export class CreateUserDto extends LoginUserDto implements User {
   @Expose()
   @IsString()
   @Length(1, 15)
+  @Matches(/\S/)
   public name!: string;
-
-  @Expose()
-  @IsEmail()
-  public email!: string;
-
-  @Expose()
-  @IsString()
-  @Length(6, 12)
-  public password!: string;
 
   @Expose()
   @IsEnum(UserType)

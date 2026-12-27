@@ -2,10 +2,12 @@ import { configureStore } from '@reduxjs/toolkit';
 
 import { createAPI } from '../api';
 import { rootReducer } from './root-reducer';
-import { fetchOffers, fetchUserStatus } from './action';
+import { fetchOffers, fetchUserStatus, logoutUser } from './action';
 import history from '../history';
 
-const api = createAPI();
+const api = createAPI(() => {
+  store.dispatch(logoutUser());
+});
 const store = configureStore({
   reducer: rootReducer,
   middleware: (getDefaultMiddleware) => getDefaultMiddleware({

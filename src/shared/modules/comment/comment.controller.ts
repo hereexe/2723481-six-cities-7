@@ -1,33 +1,29 @@
-import {plainToInstance} from 'class-transformer';
 import {Request, Response} from 'express';
 import {inject, injectable} from 'inversify';
 import {Types} from 'mongoose';
 import {Controller} from '../../libs/http/controller.js';
+import {HttpMethod} from '../../libs/http/route.interface.js';
 import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {PrivateRouteMiddleware} from '../../libs/http/private-route.middleware.js';
 import {ValidateDtoMiddleware} from '../../libs/http/validate-dto.middleware.js';
 import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.middleware.js';
 import {Component} from '../../types/component.enum.js';
 import {OfferService} from '../offer/offer-service.interface.js';
-import {UserService} from '../user/user-service.interface.js';
 import {UserDocument} from '../user/user.entity.js';
-import {toUserResponse} from '../user/user.response.js';
+import {createUserResponse} from '../user/user.response.js';
 import {CommentService} from './comment-service.interface.js';
-import {toCommentResponse} from './comment.response.js';
+import {createCommentResponse} from './comment.response.js';
 import {CreateCommentBodyDto} from './dto/create-comment-body.dto.js';
-
-const bodyOptions = {excludeExtraneousValues: true, exposeUnsetFields: false};
 
 @injectable()
 export class CommentController extends Controller {
   constructor(
     @inject(Component.CommentService) private readonly comments: CommentService,
     @inject(Component.OfferService) private readonly offers: OfferService,
-    @inject(Component.UserService) private readonly users: UserService,
   ) {
     super();
     this.addRoute({
-      method: 'get',
+      method: HttpMethod.Get,
       path: '/offers/:offerId/comments',
       handler: this.index,
       middlewares: [
@@ -36,11 +32,11 @@ export class CommentController extends Controller {
       ],
     });
     this.addRoute({
-      method: 'post',
+      method: HttpMethod.Post,
       path: '/offers/:offerId/comments',
       handler: this.create,
       middlewares: [
-        new PrivateRouteMiddleware(),
+        PrivateRouteMiddleware,
         new ValidateObjectIdMiddleware('offerId'),
         new ValidateDtoMiddleware(CreateCommentBodyDto),
         new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
@@ -48,43 +44,30 @@ export class CommentController extends Controller {
     });
   }
 
-  private async index(req: Request, res: Response): Promise<void> {
-    const {offerId} = req.params;
+  private async index(request: Request, response: Response): Promise<void> {
+    const {offerId} = request.params;
     const comments = await this.comments.findByOfferId(offerId);
-    const authorIds = [...new Set(comments.map((comment) => comment.author.toString()))];
-    const authors = new Map<string, UserDocument>();
-
-    await Promise.all(authorIds.map(async (authorId) => {
-      const author = await this.users.findById(authorId);
-      if (!author) {
-        throw new Error('Автор комментария отсутствует в базе данных.');
-      }
-      authors.set(authorId, author);
-    }));
-
-    this.ok(
-      res,
+    Controller.sendOk(
+      response,
       comments.map((comment) => {
-        const author = authors.get(comment.author.toString());
-        if (!author) {
+        if (!comment.author) {
           throw new Error('Автор комментария отсутствует в базе данных.');
         }
-        return toCommentResponse(comment, toUserResponse(req, author));
+        return createCommentResponse(comment, createUserResponse(request, comment.author));
       }),
     );
   }
 
   private async create(
-    req: Request<Record<string, string>, unknown, CreateCommentBodyDto>,
-    res: Response,
+    request: Request<Record<string, string>, unknown, CreateCommentBodyDto>,
+    response: Response,
   ): Promise<void> {
-    const author = req.user as UserDocument;
-    const body = plainToInstance(CreateCommentBodyDto, req.body, bodyOptions);
+    const author = request.user as UserDocument;
     const comment = await this.comments.create({
-      ...body,
-      offer: new Types.ObjectId(req.params.offerId),
+      ...request.body,
+      offer: new Types.ObjectId(request.params.offerId),
       author: author._id,
     });
-    this.created(res, toCommentResponse(comment, toUserResponse(req, author)));
+    Controller.sendCreated(response, createCommentResponse(comment, createUserResponse(request, author)));
   }
 }

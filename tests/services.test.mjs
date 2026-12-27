@@ -27,7 +27,7 @@ test('services keep ratings, favorites, lists and related documents consistent',
     const author = await users.create(source.author, 'test-salt');
     const another = await users.create({...source.author, email: 'another@example.com'}, 'test-salt');
     const offer = await offers.create({...source, author: author._id, rating: 5, commentsCount: 100});
-    assert.equal(offer.rating, 0);
+    assert.equal(offer.rating, 5);
     assert.equal(offer.commentsCount, 0);
     assert.equal((await offers.findById(offer.id)).isFavorite, false);
     assert.equal((await users.updateById(author.id, {avatarPath: 'avatar.png'})).avatarPath, 'avatar.png');
@@ -69,6 +69,7 @@ test('services keep ratings, favorites, lists and related documents consistent',
     })));
     const list = await offers.find();
     assert.equal(list.length, 60);
+    assert.equal((await offers.find(65)).length, 65);
     assert.equal((await offers.find(2)).length, 2);
     assert.ok(list.every((entry, index) => !index || list[index - 1].postDate >= entry.postDate));
     const premium = await offers.findPremiumByCity(source.city.name);
@@ -79,7 +80,9 @@ test('services keep ratings, favorites, lists and related documents consistent',
     const missing = new mongoose.Types.ObjectId();
     await assert.rejects(comments.create({text: 'Missing offer', rating: 1, author: author._id, offer: missing}));
     assert.equal(await offers.setFavorite(missing.toString(), author.id, {isFavorite: true}), null);
-    assert.equal(await offers.updateById(missing.toString(), {title: 'Missing'}), null);
+    await assert.rejects(offers.updateById(offer.id, {title: 'Short'}), mongoose.Error.ValidationError);
+    await assert.rejects(offers.updateById(offer.id, {price: null}), mongoose.Error.ValidationError);
+    assert.equal(await offers.updateById(missing.toString(), {title: 'Missing offer'}), null);
     await offers.setFavorite(offer.id, author.id, {isFavorite: true});
     await offers.setFavorite(offer.id, another.id, {isFavorite: true});
     await offers.deleteById(offer.id);

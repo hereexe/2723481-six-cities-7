@@ -1,11 +1,11 @@
 import type { FormEvent, MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 
-import type { CityName, UserAuth } from '../../types/types';
+import type { CityName } from '../../types/types';
 import { useAppDispatch } from '../../hooks';
 import { loginUser } from '../../store/action';
 import { getRandomElement } from '../../utils';
-import { AppRoute, CITIES } from '../../const';
+import { AppRoute, CITIES, PasswordLength } from '../../const';
 import { setCity } from '../../store/site-process/site-process';
 
 const Login = (): JSX.Element => {
@@ -15,10 +15,11 @@ const Login = (): JSX.Element => {
     e.preventDefault();
     const form = e.currentTarget;
 
-    const formData = new FormData(form) as Iterable<[UserAuth]>;
-    const data = Object.fromEntries(formData);
-
-    dispatch(loginUser(data));
+    const formData = new FormData(form);
+    dispatch(loginUser({
+      email: String(formData.get('email')),
+      password: String(formData.get('password')),
+    }));
   };
 
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -50,6 +51,8 @@ const Login = (): JSX.Element => {
                 className="login__input form__input"
                 type="password"
                 name="password"
+                minLength={PasswordLength.Min}
+                maxLength={PasswordLength.Max}
                 placeholder="Password"
                 required
               />

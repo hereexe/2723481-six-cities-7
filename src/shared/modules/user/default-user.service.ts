@@ -2,7 +2,6 @@ import {inject, injectable} from 'inversify';
 import {Model} from 'mongoose';
 import {CreateUserDto} from './dto/create-user.dto.js';
 import {UpdateUserDto} from './dto/update-user.dto.js';
-import {UploadAvatarDto} from './dto/upload-avatar.dto.js';
 import {Component} from '../../types/component.enum.js';
 import {UserDocument, UserEntity} from './user.entity.js';
 import {UserService} from './user-service.interface.js';
@@ -22,7 +21,7 @@ export class DefaultUserService implements UserService {
   }
 
   public async updateById(id: string, dto: UpdateUserDto): Promise<UserDocument | null> {
-    return this.model.findByIdAndUpdate(id, {$set: dto}, {new: true}).exec();
+    return this.model.findByIdAndUpdate(id, {$set: dto}, {new: true, runValidators: true}).exec();
   }
 
   public async exists(documentId: string): Promise<boolean> {
@@ -35,10 +34,5 @@ export class DefaultUserService implements UserService {
 
   public async findByEmail(email: string): Promise<UserDocument | null> {
     return this.model.findOne({email: {$eq: email}}).exec();
-  }
-
-  public async findAvatarById(id: string): Promise<UploadAvatarDto | undefined> {
-    const user = await this.model.findById(id).select('avatar').exec();
-    return user?.avatar;
   }
 }

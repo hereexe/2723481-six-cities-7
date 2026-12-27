@@ -55,16 +55,4 @@ export type Offer = {
   maxAdults: number;
 };
 
-export type NewOffer = {
-  title: string;
-  description: string;
-  city: City;
-  previewImage: string;
-  isPremium: boolean;
-  type: Type;
-  bedrooms: number;
-  maxAdults: number;
-  price: number;
-  goods: string[];
-  location: Location;
-};
+export type NewOffer = Omit<Offer, 'id' | 'rating' | 'isFavorite' | 'host'>;

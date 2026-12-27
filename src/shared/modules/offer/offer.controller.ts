@@ -1,8 +1,9 @@
-import {plainToInstance} from 'class-transformer';
 import {Request, Response} from 'express';
 import {StatusCodes} from 'http-status-codes';
 import {inject, injectable} from 'inversify';
+import {CITY_NAMES} from '../../../types/city.type.js';
 import {Controller} from '../../libs/http/controller.js';
+import {HttpMethod} from '../../libs/http/route.interface.js';
 import {DocumentExistsMiddleware} from '../../libs/http/document-exists.middleware.js';
 import {HttpError} from '../../libs/http/http-error.js';
 import {PrivateRouteMiddleware} from '../../libs/http/private-route.middleware.js';
@@ -12,13 +13,10 @@ import {ValidateObjectIdMiddleware} from '../../libs/http/validate-objectid.midd
 import {Component} from '../../types/component.enum.js';
 import {UserService} from '../user/user-service.interface.js';
 import {UserDocument} from '../user/user.entity.js';
-import {toUserResponse} from '../user/user.response.js';
-import {CreateOfferBody, OfferBodyDto, UpdateOfferBody, UpdateOfferBodyDto} from './dto/offer-body.dto.js';
+import {createUserResponse} from '../user/user.response.js';
+import {CreateOfferBody, OfferBodyDto, UpdateOfferBody} from './dto/offer-body.dto.js';
 import {OfferService, OfferView} from './offer-service.interface.js';
-import {toOfferResponse, toOfferSummary} from './offer.response.js';
-
-const offerBodyOptions = {excludeExtraneousValues: true, exposeUnsetFields: false};
-const cities = new Set(['Paris', 'Cologne', 'Brussels', 'Amsterdam', 'Hamburg', 'Dusseldorf']);
+import {createOfferResponse, createOfferSummary} from './offer.response.js';
 
 @injectable()
 export class OfferController extends Controller {
@@ -27,18 +25,18 @@ export class OfferController extends Controller {
     @inject(Component.UserService) private readonly users: UserService,
   ) {
     super();
-    this.addRoute({method: 'get', path: '/offers', handler: this.index});
+    this.addRoute({method: HttpMethod.Get, path: '/offers', handler: this.index});
     this.addRoute({
-      method: 'post',
+      method: HttpMethod.Post,
       path: '/offers',
       handler: this.create,
       middlewares: [
-        new PrivateRouteMiddleware(),
+        PrivateRouteMiddleware,
         new ValidateDtoMiddleware(OfferBodyDto),
       ],
     });
     this.addRoute({
-      method: 'get',
+      method: HttpMethod.Get,
       path: '/offers/:offerId',
       handler: this.show,
       middlewares: [
@@ -47,92 +45,95 @@ export class OfferController extends Controller {
       ],
     });
     this.addRoute({
-      method: 'patch',
+      method: HttpMethod.Patch,
       path: '/offers/:offerId',
       handler: this.update,
       middlewares: [
-        new PrivateRouteMiddleware(),
+        PrivateRouteMiddleware,
         new ValidateObjectIdMiddleware('offerId'),
-        new ValidateDtoMiddleware(UpdateOfferBodyDto),
+        new ValidateDtoMiddleware(OfferBodyDto, {skipUndefinedProperties: true}),
         new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
       ],
     });
     this.addRoute({
-      method: 'delete',
+      method: HttpMethod.Remove,
       path: '/offers/:offerId',
-      handler: this.delete,
+      handler: this.remove,
       middlewares: [
-        new PrivateRouteMiddleware(),
+        PrivateRouteMiddleware,
         new ValidateObjectIdMiddleware('offerId'),
         new DocumentExistsMiddleware(this.offers, 'Предложение', 'offerId'),
       ],
     });
-    this.addRoute({method: 'get', path: '/cities/:cityName/premium', handler: this.premium});
+    this.addRoute({method: HttpMethod.Get, path: '/cities/:cityName/premium', handler: this.premium});
   }
 
-  private async index(req: Request, res: Response): Promise<void> {
-    const {limit} = req.query;
+  private async index(request: Request, response: Response): Promise<void> {
+    const {limit} = request.query;
     const count = typeof limit === 'string' && /^\d+$/.test(limit) ? Number(limit) : NaN;
     if (limit !== undefined && (!Number.isSafeInteger(count) || count < 1)) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'limit должен быть положительным целым числом.');
     }
-    const offers = await this.offers.find(limit === undefined ? undefined : count, req.user?._id.toString());
-    this.ok(res, offers.map(toOfferSummary));
+    const offers = await this.offers.find(limit === undefined ? undefined : count, request.user?._id.toString());
+    Controller.sendOk(response, offers.map(createOfferSummary));
   }
 
-  private async create(req: Request<Request['params'], unknown, CreateOfferBody>, res: Response): Promise<void> {
-    const author = req.user as UserDocument;
-    const body = plainToInstance(OfferBodyDto, req.body, offerBodyOptions);
-    const offer = await this.offers.create({...body, author: author._id});
-    this.created(res, toOfferResponse({...offer.toObject(), isFavorite: false}, toUserResponse(req, author)));
+  private async create(request: Request<Request['params'], unknown, CreateOfferBody>, response: Response): Promise<void> {
+    const author = request.user as UserDocument;
+    const offer = await this.offers.create({...request.body, postDate: new Date(request.body.postDate), author: author._id});
+    Controller.sendCreated(response, createOfferResponse({...offer.toObject(), isFavorite: false}, createUserResponse(request, author)));
   }
 
-  private async show(req: Request, res: Response): Promise<void> {
-    const offer = await this.findOffer(req, req.user?._id.toString());
+  private async show(request: Request, response: Response): Promise<void> {
+    const offer = await this.findOffer(request, request.user?._id.toString());
     const author = await this.users.findById(offer.author.toString());
     if (!author) {
       throw new Error('Автор предложения отсутствует в базе данных.');
     }
-    this.ok(res, toOfferResponse(offer, toUserResponse(req, author)));
+    Controller.sendOk(response, createOfferResponse(offer, createUserResponse(request, author)));
   }
 
-  private async update(req: Request<Request['params'], unknown, UpdateOfferBody>, res: Response): Promise<void> {
-    const author = req.user as UserDocument;
-    const offer = await this.findOwnedOffer(req, author);
-    const changes = plainToInstance(UpdateOfferBodyDto, req.body, offerBodyOptions);
-    if (Object.keys(changes).length === 0) {
+  private async update(request: Request<Request['params'], unknown, UpdateOfferBody>, response: Response): Promise<void> {
+    const author = request.user as UserDocument;
+    const offer = await this.findOwnedOffer(request, author);
+    if (Object.keys(request.body).length === 0) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Не переданы поля для обновления.');
     }
+    const {postDate, ...fields} = request.body;
+    const changes = postDate === undefined ? fields : {...fields, postDate: new Date(postDate)};
     const updated = await this.offers.updateById(offer._id.toString(), changes);
     if (!updated) {
       throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
     }
-    this.ok(res, toOfferResponse({...updated.toObject(), isFavorite: offer.isFavorite}, toUserResponse(req, author)));
+    Controller.sendOk(response, createOfferResponse({...updated.toObject(), isFavorite: offer.isFavorite}, createUserResponse(request, author)));
   }
 
-  private async delete(req: Request, res: Response): Promise<void> {
-    const author = req.user as UserDocument;
-    const offer = await this.findOwnedOffer(req, author);
+  private async remove(request: Request, response: Response): Promise<void> {
+    const author = request.user as UserDocument;
+    const offer = await this.findOwnedOffer(request, author);
     await this.offers.deleteById(offer._id.toString());
-    this.noContent(res);
+    Controller.sendNoContent(response);
   }
 
-  private async premium(req: Request, res: Response): Promise<void> {
-    const {cityName} = req.params;
-    if (!cities.has(cityName)) {
+  private async premium(request: Request, response: Response): Promise<void> {
+    const {cityName} = request.params;
+    if (!CITY_NAMES.includes(cityName)) {
       throw new HttpError(StatusCodes.BAD_REQUEST, 'Неизвестный город.');
     }
-    const offers = await this.offers.findPremiumByCity(cityName, req.user?._id.toString());
-    this.ok(res, offers.map(toOfferSummary));
+    const offers = await this.offers.findPremiumByCity(cityName, request.user?._id.toString());
+    Controller.sendOk(response, offers.map(createOfferSummary));
   }
 
-  private async findOffer(req: Request, userId?: string): Promise<OfferView> {
-    const offer = await this.offers.findById(readObjectId(req.params.offerId), userId);
-    return offer as OfferView;
+  private async findOffer(request: Request, userId?: string): Promise<OfferView> {
+    const offer = await this.offers.findById(readObjectId(request.params.offerId), userId);
+    if (!offer) {
+      throw new HttpError(StatusCodes.NOT_FOUND, 'Предложение не найдено.');
+    }
+    return offer;
   }
 
-  private async findOwnedOffer(req: Request, author: UserDocument): Promise<OfferView> {
-    const offer = await this.findOffer(req, author._id.toString());
+  private async findOwnedOffer(request: Request, author: UserDocument): Promise<OfferView> {
+    const offer = await this.findOffer(request, author._id.toString());
     if (!offer.author.equals(author._id)) {
       throw new HttpError(StatusCodes.FORBIDDEN, 'Изменять или удалять предложение может только автор.');
     }

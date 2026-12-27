@@ -4,11 +4,12 @@ import OfferForm from '../../components/offer-form/offer-form';
 import { useAppDispatch } from '../../hooks';
 import { postOffer } from '../../store/action';
 
-const emptyOffer: NewOffer = {
+const EMPTY_OFFER: NewOffer = {
   title: '',
   description: '',
   city: { name: CITIES[0], location: CityLocation[CITIES[0]] },
   previewImage: '',
+  images: [],
   isPremium: false,
   type: 'apartment',
   bedrooms: 1,
@@ -30,10 +31,11 @@ const AddOffer = (): JSX.Element | null => {
       <div className="container">
         <section>
           <h1>Add new offer</h1>
-          <OfferForm offer={emptyOffer} onSubmit={handleFormSubmit} />
+          <OfferForm offer={EMPTY_OFFER} onSubmit={handleFormSubmit} />
         </section>
       </div>
     </main>
-  );};
+  );
+};
 
 export default AddOffer;

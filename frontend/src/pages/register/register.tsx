@@ -1,23 +1,40 @@
 import type { FormEvent, MouseEvent, ChangeEvent } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { toast } from 'react-toastify';
 import { Link } from 'react-router-dom';
 
 import type { CityName, UserRegister } from '../../types/types';
 import { useAppDispatch } from '../../hooks';
 import { registerUser } from '../../store/action';
 import { getRandomElement } from '../../utils';
-import { AppRoute, CITIES } from '../../const';
+import { AppRoute, AVATAR_TYPES, CITIES, MAX_AVATAR_SIZE, PasswordLength } from '../../const';
 import { setCity } from '../../store/site-process/site-process';
 
 const Register = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const [avatar, setAvatar] = useState<File | undefined>();
+  const [previewUrl, setPreviewUrl] = useState('');
 
-  const handleAvatarUpload = (evt: ChangeEvent<HTMLInputElement>) => {
-    if (!evt.target.files) {
+  useEffect(() => {
+    if (!avatar) {
+      setPreviewUrl('');
       return;
     }
-    setAvatar(evt.target.files[0]);
+
+    const url = URL.createObjectURL(avatar);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [avatar]);
+
+  const handleAvatarUpload = (evt: ChangeEvent<HTMLInputElement>) => {
+    const file = evt.target.files?.[0];
+    if (file && (!AVATAR_TYPES.includes(file.type) || !file.size || file.size > MAX_AVATAR_SIZE)) {
+      toast.warn('Choose a JPEG or PNG image up to 5 MB.');
+      evt.target.value = '';
+      setAvatar(undefined);
+      return;
+    }
+    setAvatar(file);
   };
 
   const handleFormSubmit = (e: FormEvent<HTMLFormElement>) => {
@@ -76,8 +93,8 @@ const Register = (): JSX.Element => {
                 name="password"
                 placeholder="Password"
                 required
-                minLength={6}
-                maxLength={12}
+                minLength={PasswordLength.Min}
+                maxLength={PasswordLength.Max}
               />
             </div>
             <div
@@ -88,13 +105,13 @@ const Register = (): JSX.Element => {
                 type="file"
                 name="avatar"
                 id="avatar"
-                accept="image/png, image/jpeg"
+                accept={AVATAR_TYPES.join(',')}
                 onChange={handleAvatarUpload}
               />
               <label htmlFor="avatar" className="register-form__avatar-label">
-                {avatar ? (
+                {previewUrl ? (
                   <img
-                    src={URL.createObjectURL(avatar)}
+                    src={previewUrl}
                     alt="Avatar preview"
                     className="register-form__avatar-preview"
                   />

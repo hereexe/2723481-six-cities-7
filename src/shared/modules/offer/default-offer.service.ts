@@ -8,6 +8,10 @@ import {UpdateOfferDto} from './dto/update-offer.dto.js';
 import {SetFavoriteDto} from './dto/set-favorite.dto.js';
 import {CommentEntity} from '../comment/comment.entity.js';
 import {UserEntity} from '../user/user.entity.js';
+import {OfferConstraint, OfferLimit} from './offer.constants.js';
+
+const NEWEST_FIRST = {postDate: -1, _id: -1} as const;
+const ROUNDING_OFFSET = 0.5;
 
 @injectable()
 export class DefaultOfferService implements OfferService {
@@ -18,12 +22,12 @@ export class DefaultOfferService implements OfferService {
   ) {}
 
   public async create(offer: CreateOfferDto): Promise<OfferDocument> {
-    return this.model.create({...offer, rating: 0, ratingTotal: 0, commentsCount: 0});
+    return this.model.create({...offer, ratingTotal: 0, commentsCount: 0});
   }
 
-  public async find(limit = 60, userId?: string): Promise<OfferView[]> {
-    const offers = await this.model.find().sort({postDate: -1, _id: -1}).limit(limit).exec();
-    return this.withFavorites(offers, userId);
+  public async find(limit: number = OfferLimit.Default, userId?: string): Promise<OfferView[]> {
+    const offers = await this.model.find().sort(NEWEST_FIRST).limit(limit).exec();
+    return this.attachFavoriteFlags(offers, userId);
   }
 
   public async exists(documentId: string): Promise<boolean> {
@@ -32,34 +36,34 @@ export class DefaultOfferService implements OfferService {
 
   public async findById(id: string, userId?: string): Promise<OfferView | null> {
     const offer = await this.model.findById(id).exec();
-    return offer ? (await this.withFavorites([offer], userId))[0] : null;
+    return offer ? (await this.attachFavoriteFlags([offer], userId))[0] : null;
   }
 
   public async findPremiumByCity(city: string, userId?: string): Promise<OfferView[]> {
     const offers = await this.model.find({'city.name': city, isPremium: true})
-      .sort({postDate: -1, _id: -1}).limit(3).exec();
-    return this.withFavorites(offers, userId);
+      .sort(NEWEST_FIRST).limit(OfferLimit.Premium).exec();
+    return this.attachFavoriteFlags(offers, userId);
   }
 
   public async findFavorites(userId: string): Promise<OfferView[]> {
-    const user = await this.userModel.findById(userId).exec();
-    const offers = await this.model.find({_id: {$in: user?.favoriteOffers ?? []}})
-      .sort({postDate: -1, _id: -1}).exec();
-    return this.withFavorites(offers, userId);
+    const favoriteIds = await this.getFavoriteIds(userId);
+    const offers = await this.model.find({_id: {$in: favoriteIds}}).sort(NEWEST_FIRST).exec();
+    return offers.map((offer) => ({...offer.toObject(), isFavorite: true}));
   }
 
   public async setFavorite(id: string, userId: string, dto: SetFavoriteDto): Promise<OfferView | null> {
-    if (!await this.model.exists({_id: id})) {
+    const offer = await this.model.findById(id).exec();
+    if (!offer) {
       return null;
     }
 
     const update = dto.isFavorite ? {$addToSet: {favoriteOffers: id}} : {$pull: {favoriteOffers: id}};
-    const user = await this.userModel.findByIdAndUpdate(userId, update, {new: true}).exec();
-    return user ? this.findById(id, userId) : null;
+    const result = await this.userModel.updateOne({_id: userId}, update).exec();
+    return result.matchedCount ? {...offer.toObject(), isFavorite: dto.isFavorite} : null;
   }
 
   public async updateById(id: string, dto: UpdateOfferDto): Promise<OfferDocument | null> {
-    return this.model.findByIdAndUpdate(id, {$set: dto}, {new: true}).exec();
+    return this.model.findByIdAndUpdate(id, {$set: dto}, {new: true, runValidators: true}).exec();
   }
 
   public async deleteById(id: string): Promise<OfferDocument | null> {
@@ -79,16 +83,21 @@ export class DefaultOfferService implements OfferService {
         commentsCount: {$add: [{$ifNull: ['$commentsCount', 0]}, 1]},
       }},
       {$set: {rating: {$divide: [{$floor: {$add: [
-        {$multiply: [{$divide: ['$ratingTotal', '$commentsCount']}, 10]}, 0.5,
-      ]}}, 10]}}},
+        {$multiply: [{$divide: ['$ratingTotal', '$commentsCount']}, OfferConstraint.Rating.Scale]}, ROUNDING_OFFSET,
+      ]}}, OfferConstraint.Rating.Scale]}}},
     ]).exec();
   }
 
-  private async withFavorites(offers: OfferDocument[], userId?: string): Promise<OfferView[]> {
-    const user = userId ? await this.userModel.findById(userId).exec() : null;
+  private async getFavoriteIds(userId: string): Promise<string[]> {
+    const user = await this.userModel.findById(userId).select('favoriteOffers').lean().exec();
+    return user?.favoriteOffers.map(String) ?? [];
+  }
+
+  private async attachFavoriteFlags(offers: OfferDocument[], userId?: string): Promise<OfferView[]> {
+    const favoriteIds = new Set(userId ? await this.getFavoriteIds(userId) : []);
     return offers.map((offer) => ({
       ...offer.toObject(),
-      isFavorite: user?.favoriteOffers.some((id) => id.equals(offer._id)) ?? false,
+      isFavorite: favoriteIds.has(offer._id.toString()),
     }));
   }
 }

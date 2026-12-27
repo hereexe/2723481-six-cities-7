@@ -16,6 +16,8 @@ import {HttpError} from '../shared/libs/http/http-error.js';
 import {ParseTokenMiddleware} from '../shared/libs/http/parse-token.middleware.js';
 import {AuthService} from '../shared/modules/user/auth.service.js';
 
+const UPLOADED_AVATAR = /^\/[\w-]+\.(?:jpe?g|png)$/i;
+
 @injectable()
 export class Application {
   private readonly server = express();
@@ -55,10 +57,18 @@ export class Application {
     const parseToken = new ParseTokenMiddleware(this.auth);
     this.server.use(cors());
     this.server.use(express.json());
-    this.server.use('/upload', express.static(this.config.get('UPLOAD_DIRECTORY')));
+    const serveAvatar = express.static(this.config.get('UPLOAD_DIRECTORY'));
+    this.server.use('/upload', (request, response, next) => {
+      if (!UPLOADED_AVATAR.test(request.path)) {
+        return next();
+      }
+      response.set('X-Content-Type-Options', 'nosniff');
+      serveAvatar(request, response, next);
+    });
     this.server.use(asyncHandler(parseToken.execute.bind(parseToken)));
     this.server.use(this.offers.router, this.users.router, this.favorites.router, this.comments.router);
-    this.server.use((_req, _res, next) => next(new HttpError(StatusCodes.NOT_FOUND, 'Маршрут не найден.')));
-    this.server.use(this.exceptionFilter.catch);
+    this.server.use((_request, _response, next) => next(new HttpError(StatusCodes.NOT_FOUND, 'Маршрут не найден.')));
+    this.server.use(this.exceptionFilter.handleError);
+    this.logger.debug('Обработчики запросов зарегистрированы.');
   }
 }
